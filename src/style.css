@@ -362,3 +362,24 @@ h2 {font-size:19px}h3 {font-size:16px;margin:22px 0 9px}
   .dialog-actions .secondary {padding:0 9px}
   .range-line button {width:22px;height:22px}
 }
+
+.bet {white-space:nowrap}
+.shown {top:99%;z-index:1}
+.shown .playing {transform:rotate(-4deg);margin:0 .015em}
+.shown .playing+span {transform:rotate(4deg)}
+.seat:has(.shown) .bet {margin-top:5px}
+@media (min-width:741px) {
+  .size2 .pos1:has(.shown) .bet,.size4 .pos2:has(.shown) .bet,.size6 .pos3:has(.shown) .bet {top:10%;left:108%}
+  .seat:not(.hero) .bet {padding:4px 8px}
+  #tabs {flex:none}
+  .seat:not(.hero) .identity strong span {max-width:3em}
+}
+@media (max-width:740px) {
+  :is(.size3,.size5) .seat:not(.hero):has(.shown) .pocket {top:95%}
+  .size5 :is(.pos2,.pos3):has(.shown) .bet,.size3 .seat:not(.hero):has(.shown) .bet {top:calc(100% + 6cqh);margin:0}
+}
+@media (max-height:810px) {
+  .members .member {min-height:44px}
+  .dialog-actions {margin-top:16px}
+  .room-code {padding:12px 14px;margin-bottom:10px}
+}

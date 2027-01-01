@@ -562,7 +562,9 @@ export class LanPeer {
   }
 
   _handleIncomingData(slot, data) {
+    if (this.peers.get(slot.id) !== slot) return;
     slot.lastSeen = Date.now();
+    if (data?.__lan === "bye") return this._removePeer(slot.id);
     if (data && typeof data === "object" && data.__lan) {
       if (data.__lan === "ping") {
         this._sendRawToSlot(slot, { __lan: "pong", ts: data.ts });
@@ -761,6 +763,7 @@ export class LanPeer {
   close() {
     clearInterval(this._joinTimer);
     clearInterval(this._heartbeatTimer);
+    this.broadcast({ __lan: "bye" });
     if (this.mqtt?.ready) {
       for (const slot of this.peers.values()) {
         this.mqtt.publish(this.topic, {
@@ -778,7 +781,8 @@ export class LanPeer {
         // ignore
       }
       try {
-        slot.pc?.close();
+        // Allow the ordered data channel to flush the final leave packet.
+        setTimeout(() => slot.pc?.close(), 250);
       } catch {
         // ignore
       }

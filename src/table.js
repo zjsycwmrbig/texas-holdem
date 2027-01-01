@@ -14,7 +14,7 @@ export function scores(g) {
 const phases = ['翻牌前','翻牌圈','转牌圈','河牌圈']
 function topBar(g,room) {
   const mixed = g.players.some(p => p.kind === 'remote')
-  const title = room ? '房间 '+room.code : mixed ? 'DeepSeek 对战' : 'AI 练习桌'
+  const title = room ? '房间 '+room.code : mixed ? 'DeepSeek 对战' : g.lesson ? 'AI 翻牌练习' : 'AI 练习桌'
   return `<button data-do="${room?'roomInfo':'setup'}" class="mode"><i></i>${title} ${icon('down',15)}</button>
     <span class="bar-item">${icon('chip',16)} 盲注 ${g.bb/2} / ${g.bb}</span>
     <span class="bar-item">第 ${g.number} 手</span>
@@ -35,7 +35,7 @@ function layout(g,me) {
     const action = p.folded ? '弃牌' : winner ? '获胜' : shown ? handName([...p.hole,...g.board]) :
       active && n ? '思考中…' : p.bet && !g.result ? num(p.bet) : last?.label === '过牌' && !g.result ? '过牌' : ''
     return `<div class="seat pos${n}${n?'':' hero'} ${active?'current':''} ${p.folded?'folded':''} ${winner?'winner':''}" title="${title}">
-      <div class="pocket">${cards.map(c=>card(c)).join('')}</div>
+      <div class="pocket${shown?' shown':''}">${cards.map(c=>card(c)).join('')}</div>
       <div class="plate">
         <div class="portrait">${avatar(p.avatar)}</div>
         <div class="identity"><strong><span>${n ? escape(p.name) : '我'}</span>${g.teams ? team(p) : status ? '<em>'+status+'</em>' : ''}</strong>
@@ -157,5 +157,5 @@ export function paint(g,seat,room,tips,tab) {
   $('coach').innerHTML = coach(g,seat,tips)
   $('tabs').innerHTML = ['牌局记录','牌型速查'].map((text,i)=>`<button data-do="tab" class="${i===tab?'selected':''}" data-index="${i}">${icon(i?'cards':'list',17)}${text}</button>`).join('')
   $('feedBody').innerHTML = feed(g,seat,tab)
-  $('feedBody').scrollTop = tab ? 0 : $('feedBody').scrollHeight
+  if (!tab) $('feedBody').scrollTop = $('feedBody').scrollHeight
 }

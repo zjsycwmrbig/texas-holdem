@@ -76,6 +76,7 @@ function stopAI() {
 }
 function begin(lesson=false) {
   if (room) throw Error('请先离开好友房间')
+  if (!config) options.mode='local'
   stopAI()
   hide()
   const {size,style,mode,teams,bb} = lesson ? {size:5,mode:'local',teams:false,bb:20} : options
@@ -124,8 +125,9 @@ function play(type) {
   }
   if (!room.submit(move)) return toast('连接中断，请重新加入')
   pending = true
+  $('actions').querySelectorAll('button').forEach(b=>b.disabled=true)
   const sent = turn(game)
-  setTimeout(()=>{if (pending && turn(game)===sent) { pending=false; toast('房主未响应，请重试') }},3000)
+  setTimeout(()=>{if (pending && turn(game)===sent) { pending=false; refresh(); toast('房主未响应，请重试') }},3000)
 }
 
 function setupPage() {
@@ -167,12 +169,11 @@ function applyAI(clear=false) {
   if (clear) {
     options.mode='local'
     for (const p of room?.roster || game.players) if (p.kind==='remote') p.kind='local'
-    if (room) room.sync()
-    else updated()
+    if (!room) updated()
   } else if (previous!=='lobby' && options.mode==='local') options.mode='mixed'
   $('aiButton').classList.toggle('linked',!!config)
   hide()
-  if (previous==='lobby') displayLobby()
+  if (previous==='lobby') room.sync()
   else setupPage()
   toast(clear?'接口配置已清除':'配置仅当前页面有效')
 }
@@ -189,6 +190,7 @@ function displayLobby() {
   if (room && !room.game) show('lobby','好友房间',lobby(room,config))
 }
 function joinRoom(host) {
+  $('toast').hidden=true
   const code = host?'':$('code').value.trim()
   if (!host && !/^\d{4}$/.test(code)) throw Error('请输入四位数字房间码')
   const name = nickname($('nickname').value) || '玩家'
@@ -228,7 +230,7 @@ function leave() {
   room = null
   pending = false
   hide()
-  if (location.search) history.replaceState(null,'',location.pathname)
+  if (invite) history.replaceState(null,'',location.pathname)
   if (started) begin()
   else updated()
 }
@@ -362,6 +364,11 @@ document.addEventListener('change',async e=>{
 dialog.addEventListener('cancel',e=>{e.preventDefault();closePanel()})
 dialog.addEventListener('click',e=>{if(e.target===dialog) closePanel()})
 window.addEventListener('pagehide',()=>{room?.close();stopAI()})
+window.addEventListener('pageshow',e=>{
+  if (!e.persisted) return
+  if (room) leave()
+  else updated()
+})
 document.querySelectorAll('[data-icon]').forEach(el=>el.outerHTML=icon(el.dataset.icon,el.dataset.icon==='settings'?21:18))
 begin(!profile.visited)
 if (/^\d{4}$/.test(invite)) commands.friends()

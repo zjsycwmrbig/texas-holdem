@@ -1,4 +1,4 @@
-import { icon, avatar, names, card } from './art.js'
+import { icon, avatar, card } from './art.js'
 import { escape, signed, team, scores, num, who } from './table.js'
 import { official, defaultModel, styles } from './ai.js'
 import { handName } from './poker.js'
@@ -7,7 +7,7 @@ export const head = (title,content) => `<div class="dialog-head"><h2 id="title">
 const options = (entries,value) => entries.map(([v,label])=>`<option value="${v}" ${v===value?'selected':''}>${label}</option>`).join('')
 export const inputName = name => `<label>你的昵称<input id="nickname" value="${escape(name)}" maxlength="10" placeholder="输入昵称"></label>`
 
-export function setup({size,style,bb,mode,teams},connected) {
+export function setup({size,style,bb,mode,teams}) {
   return `<p>选择对手和盲注。开始新牌局会重置当前练习桌的筹码。</p>
   <div class="fields">
     <label>对手来源<select id="source">${options([['local','内置 AI'],['mixed','DeepSeek + 内置 AI'],['remote','全部 DeepSeek']],mode)}</select></label>
@@ -58,7 +58,7 @@ export function lobby(room,connected) {
     <div class="members">${roster.map((p,i)=>`<div class="member">${avatar(p.avatar)}${escape(p.name)}
       <small>${!i?'房主':p.kind==='human'?'真人':p.kind==='remote'?'DeepSeek':'内置 AI'}</small>
       ${teams ? team({team:i%2}):''}
-      ${host && i && teams ? `<button data-do="swap" data-index="${i}" aria-label="与上一位换座">${icon('swap',16)}</button>` : ''}
+      ${host && i>1 && teams ? `<button data-do="swap" data-index="${i}" aria-label="与上一位换座">${icon('swap',16)}</button>` : ''}
       ${host && p.kind!=='human' ? `<button data-do="remove" data-index="${i}" aria-label="移除 AI">${icon('close')}</button>` : ''}</div>`).join('')}</div>
     <p class="note">${teams?'两队各 2 或 3 人，可用换座按钮分队。队分为队员累计净胜，队友不能看彼此的底牌。':'每人 2,000 筹码，盲注 10 / 20。'}开局后离开的玩家由内置 AI 接替。</p>
     ${host ? `<div class="dialog-actions"><button class="secondary" data-do="bot" ${roster.length>=6?'disabled':''}>+ 内置 AI</button><button class="secondary" data-do="deepBot" ${roster.length>=6?'disabled':''}>${connected?'+ DeepSeek':'配置 DeepSeek'}</button></div>` : ''}
