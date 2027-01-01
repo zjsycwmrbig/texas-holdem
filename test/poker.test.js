@@ -29,6 +29,15 @@ test('five-of-seven ranking, kickers and the wheel', () => {
     assert.ok(evaluate(hand(a)) > evaluate(hand(b)))
 })
 
+test('unused cards cannot break a tie on the best five cards', () => {
+  for (const board of ['Qh Qs Ac Kd 9c', 'Qh Qs Ac Ad 9c', 'Qh Qs Qc Ad 9c']) {
+    const scores = ['8d 6s', '7s 2c'].map((hole) => evaluate(hand(`${board} ${hole}`)))
+    assert.equal(scores[0], evaluate(hand(board)))
+    assert.equal(scores[0], scores[1])
+    assert.deepEqual(distribute([{ paid: 60 }, { paid: 60 }], 0, scores).payouts, [60, 60])
+  }
+})
+
 test('lesson plays live from the flop, advances to normal play', () => {
   const g = deal(roster(5), { lesson: true })
   assert.equal(g.actor, 0)

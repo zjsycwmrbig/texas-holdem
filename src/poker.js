@@ -56,7 +56,8 @@ export function evaluate(cards) {
   if (flush) return score(5, ...flush.sort((a, b) => b - a))
   const high = straight(values)
   if (high) return score(4, high)
-  if (three) return score(3, three, ...values.filter((v) => v !== three))
+  // A triplet leaves two kicker slots in a five-card hand, a pair leaves three.
+  if (three) return score(3, three, ...values.filter((v) => v !== three).slice(0, 2))
   if (pairs.length >= 2)
     return score(
       2,
@@ -64,7 +65,7 @@ export function evaluate(cards) {
       pairs[1],
       values.find((v) => v !== pairs[0] && v !== pairs[1])
     )
-  if (pairs.length) return score(1, pairs[0], ...values.filter((v) => v !== pairs[0]))
+  if (pairs.length) return score(1, pairs[0], ...values.filter((v) => v !== pairs[0]).slice(0, 3))
   return score(0, ...values)
 }
 
