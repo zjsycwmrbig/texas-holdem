@@ -1,0 +1,22 @@
+{
+  "manifestVersion": "1.0",
+  "id": "zjsycwmrbig/texas-holdem",
+  "defaultLocale": "zh-CN",
+  "locales": {
+    "zh-CN": {
+      "name": "河牌社 · 德州扑克",
+      "summary": "和好友组队打德州，挑战内置 AI 或接入 DeepSeek。从翻牌练习、牌型速查和互动小测入门。"
+    },
+    "en-US": {
+      "name": "River Club · Texas Hold’em",
+      "summary": "Play Texas Hold’em with friends, form teams, challenge local bots or DeepSeek, and learn with a guided hand and quizzes."
+    }
+  },
+  "logo": "./assets/logo.svg",
+  "entry": "./index.html",
+  "modes": ["singleplayer", "lan"],
+  "players": { "min": 1, "max": 6 },
+  "tags": ["poker", "cards", "strategy", "teams", "lan", "ai", "tutorial"],
+  "features": { "localSave": true, "saveImportExport": true, "cloudSave": false },
+  "ai": { "engine": "vanilla-js" }
+}

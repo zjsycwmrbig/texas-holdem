@@ -1,0 +1,9 @@
+{
+  "name": "texas-holdem",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "test": "node scripts/validate-manifest.mjs && node --test",
+    "start": "node scripts/serve.mjs"
+  }
+}
