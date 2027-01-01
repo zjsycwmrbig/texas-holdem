@@ -1,7 +1,8 @@
 import { icon, avatar, card } from './art.js'
-import { escape, signed, team, scores, num, who } from './table.js'
+import { escape, signed, team, scores, num, who, deltaTone, deltaScale } from './table.js'
 import { official, defaultModel, styles } from './ai.js'
-import { handName } from './poker.js'
+import { handName, pot } from './poker.js'
+import { TEMPLATE_OPTIONS } from './names.js'
 
 export const head = (title, content) =>
   `<div class="dialog-head"><h2 id="title">${title}</h2><button data-do="close" class="icon-btn" aria-label="关闭">${icon(
@@ -12,11 +13,21 @@ const options = (entries, value) =>
   entries
     .map(([v, label]) => `<option value="${v}" ${v === value ? 'selected' : ''}>${label}</option>`)
     .join('')
-export const inputName = (name) =>
-  `<label>你的昵称<input id="nickname" value="${escape(name)}" maxlength="10" placeholder="输入昵称"></label>`
 
-export function setup({ size, style, bb, mode, teams }) {
-  return `<p>选择对手和盲注。开始新牌局会重置当前练习桌的筹码。</p>
+export const inputName = (name, template = 'normal') =>
+  `<label>你的昵称
+    <div class="name-row">
+      <input id="nickname" value="${escape(name)}" maxlength="10" placeholder="输入昵称">
+      <button type="button" class="secondary random-btn" data-do="randomName">${icon(
+        'dice',
+        16
+      )}随机</button>
+    </div>
+  </label>
+  <label>随机名字模板<select id="nameTemplate">${options(TEMPLATE_OPTIONS, template)}</select></label>`
+
+export function setup({ size, style, bb, mode, teams, nameTemplate = 'normal' }) {
+  return `<p>选择对手、名字模板和盲注。开始新牌局会重置当前练习桌的筹码。</p>
   <div class="fields">
     <label>对手来源<select id="source">${options(
       [
@@ -39,6 +50,7 @@ export function setup({ size, style, bb, mode, teams }) {
       bb
     )}</select></label>
   </div>
+  <label>AI 名字模板<select id="nameTemplate">${options(TEMPLATE_OPTIONS, nameTemplate)}</select></label>
   <label class="toggle"><input type="checkbox" id="teams" ${
     teams ? 'checked' : ''
   }>分队计分（4 人或 6 人）</label>
@@ -74,7 +86,7 @@ export function aiForm(config) {
 }
 
 export function settingsPage(profile) {
-  return `${inputName(profile.name)}
+  return `${inputName(profile.name, profile.nameTemplate)}
     <label>内置 AI 出牌节奏<select id="pace">${options(
       [
         [300, '快速'],
@@ -90,9 +102,9 @@ export function settingsPage(profile) {
     <div class="dialog-actions"><button class="secondary" data-do="export">导出备份</button><button class="secondary" data-do="import">导入</button><button class="primary" data-do="savePrefs">保存设置</button></div>`
 }
 
-export function friendsPage(name, code, local) {
+export function friendsPage(name, code, local, template = 'normal') {
   return `<p>和朋友开一桌，支持 2–6 人各自对战，或组成红蓝两队。房主可以添加 AI 补位。</p>
-    ${inputName(name)}
+    ${inputName(name, template)}
     <button class="primary full" data-do="host">${icon('users')}创建房间</button>
     <div class="divider">或输入房间码</div>
     <div class="join"><input id="code" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="4 位数字" aria-label="房间码" value="${escape(
@@ -160,20 +172,66 @@ export function lobby(room, connected) {
       }</div>`
 }
 
+function pnlHero(delta, paid, payout, totalPot) {
+  const tone = deltaTone(delta)
+  const { tier, pct } = deltaScale(delta, totalPot)
+  const label = delta > 0 ? '本手赢得' : delta < 0 ? '本手输掉' : '本手持平'
+  return `<div class="pnl-hero ${tone} tier-${tier}">
+    <div class="pnl-hero-main">
+      <span>${label}</span>
+      <strong>${signed(delta)}</strong>
+    </div>
+    <div class="pnl-hero-bar"><i style="width:${Math.max(delta ? 10 : 0, pct)}%"></i></div>
+    <div class="pnl-hero-meta">
+      <span>投入 ${num(paid)}</span>
+      <span>收回 ${num(payout)}</span>
+      <span>底池 ${num(totalPot)}（占比 ${pct}%）</span>
+    </div>
+  </div>`
+}
+
+function playerResultRow(item, maxDelta, showTeams) {
+  const tone = deltaTone(item.delta)
+  const barPct = maxDelta > 0 ? Math.round((Math.abs(item.delta) / maxDelta) * 100) : 0
+  const { tier } = deltaScale(item.delta, maxDelta)
+  return `<div class="member result-member">
+    ${avatar(item.avatar)}
+    <span>${item.isMe ? '我' : escape(item.name)}</span>
+    ${showTeams ? team(item) : ''}
+    <div class="mini">${(item.hole.length === 2 ? item.hole : ['?', '?'])
+      .map((c) => card(c))
+      .join('')}</div>
+    <small>${escape(item.hand)}</small>
+    <div class="member-pnl ${tone} tier-${tier}">
+      <b>${signed(item.delta)}</b>
+      <span class="member-bar"><i style="width:${Math.max(item.delta ? 12 : 0, barPct)}%"></i></span>
+    </div>
+  </div>`
+}
+
 export function summary(g, me) {
   const ps = g.players
-  return `${g.teams ? '<div class="scores">' + scores(g) + '</div>' : ''}
-    <div class="members">${ps
-      .map((p, i) => {
-        const show = p.id === me.id || (g.result.showdown && !p.folded)
-        return `<div class="member">${avatar(p.avatar)}<span>${who(p, me)}</span>
-        ${g.teams ? team(p) : ''}<div class="mini">${(show ? p.hole : ['?', '?'])
-          .map((c) => card(c))
-          .join('')}</div>
-        <small>${p.folded ? '弃牌' : show ? handName([...p.hole, ...g.board]) : '未亮牌'}</small>
-        <b>${signed(g.result.payouts[i] - p.paid)}</b></div>`
-      })
-      .join('')}</div>
+  const meIdx = ps.indexOf(me)
+  const totalPot = pot(g)
+  const myPayout = g.result.payouts[meIdx] || 0
+  const myDelta = myPayout - me.paid
+  const rows = ps.map((p, i) => {
+    const show = p.id === me.id || (g.result.showdown && !p.folded)
+    const payout = g.result.payouts[i] || 0
+    return {
+      name: p.name,
+      avatar: p.avatar,
+      isMe: p.id === me.id,
+      team: p.team,
+      hole: show ? p.hole : [],
+      hand: p.folded ? '弃牌' : show ? handName([...p.hole, ...g.board]) : '未亮牌',
+      delta: payout - p.paid,
+    }
+  })
+  const maxDelta = Math.max(totalPot, ...rows.map((r) => Math.abs(r.delta)), 1)
+  return `${pnlHero(myDelta, me.paid, myPayout, totalPot)}
+    ${g.teams ? '<div class="scores">' + scores(g) + '</div>' : ''}
+    <div class="members">${rows.map((r) => playerResultRow(r, maxDelta, g.teams)).join('')}</div>
     ${g.result.pots
       .map(
         ({ amount, winners, refund }, i) =>
@@ -182,5 +240,35 @@ export function summary(g, me) {
             .join('、')}${winners.length > 1 ? ' 平分' : ''}</p>`
       )
       .join('')}
-    <p class="note">净胜按本手收回减去投入计算。筹码归零会在下一手补齐初始筹码，累计净胜保留。</p>`
+    <p class="note">红色为盈利，绿色为亏损，色条长度表示筹码变动幅度。筹码归零会在下一手补齐初始筹码，累计净胜保留。</p>`
+}
+
+export function historyDetail(rec) {
+  const d = new Date(rec.ts)
+  const timeStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+    d.getDate()
+  ).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+  const maxDelta = Math.max(rec.pot, ...rec.players.map((p) => Math.abs(p.delta)), 1)
+  return `<div class="history-detail-meta">
+      <span>${escape(rec.mode)} · 第 ${rec.handNumber} 手</span>
+      <span>盲注 ${rec.bb / 2} / ${rec.bb} · ${timeStr}</span>
+    </div>
+    ${pnlHero(rec.delta, rec.paid, rec.payout, rec.pot)}
+    <div class="history-board">
+      <small>公共牌</small>
+      <div class="mini">${
+        rec.board.length
+          ? rec.board.map((c) => card(c)).join('')
+          : '<span class="muted-text">翻牌前结束</span>'
+      }</div>
+    </div>
+    <div class="members">${rec.players.map((p) => playerResultRow(p, maxDelta, rec.teams)).join('')}</div>
+    ${(rec.pots || [])
+      .map(
+        ({ amount, winners, refund }, i) =>
+          `<p>${refund ? '未跟注退回' : i ? '边池 ' + i : '主池'} · ${num(amount)}　${winners
+            .map((w) => escape(w))
+            .join('、')}${winners.length > 1 ? ' 平分' : ''}</p>`
+      )
+      .join('')}`
 }

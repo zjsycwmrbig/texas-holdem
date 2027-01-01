@@ -1,6 +1,7 @@
 import { legal, pot, streets, handName, hands, ranks } from './poker.js'
 import { avatar, card, chips, icon } from './art.js'
 import { teamTotals } from './room.js'
+import { summarizeHistory } from './history.js'
 
 export const escape = (v) =>
   String(v).replace(
@@ -17,6 +18,38 @@ export function scores(g) {
     .map((n, i) => `<span class="t${i}">${i ? '蓝' : '红'}队 ${signed(n)}</span>`)
     .join('')
 }
+
+export function deltaTone(delta) {
+  return delta > 0 ? 'gain' : delta < 0 ? 'loss' : 'flat'
+}
+
+export function deltaScale(delta, totalPot) {
+  const ratio = totalPot > 0 ? Math.min(1, Math.abs(delta) / totalPot) : 0
+  if (ratio >= 0.55) return { tier: 'lg', pct: Math.round(ratio * 100) }
+  if (ratio >= 0.25) return { tier: 'md', pct: Math.round(ratio * 100) }
+  return { tier: 'sm', pct: Math.round(ratio * 100) }
+}
+
+function actionDisplay(label) {
+  if (!label) return { text: '', cls: '' }
+  if (label === '加注至') return { text: '加注', cls: 'act-raise' }
+  if (label === '全下至' || label === '全下') return { text: '全下', cls: 'act-allin' }
+  if (label === '下注') return { text: '下注', cls: 'act-raise' }
+  if (label === '跟注') return { text: '跟注', cls: 'act-call' }
+  if (label === '过牌') return { text: '过牌', cls: 'act-check' }
+  if (label === '弃牌') return { text: '弃牌', cls: 'act-fold' }
+  if (label === '小盲' || label === '大盲') return { text: label, cls: 'act-blind' }
+  return { text: label, cls: '' }
+}
+
+function roleBadges(g, i) {
+  const tags = []
+  if (g.dealer === i) tags.push('<b class="role-badge role-dealer" title="庄家位置">庄 D</b>')
+  if (g.sbSeat === i) tags.push('<b class="role-badge role-sb" title="小盲注位置">小盲</b>')
+  if (g.bbSeat === i) tags.push('<b class="role-badge role-bb" title="大盲注位置">大盲</b>')
+  return tags.length ? `<div class="role-badges">${tags.join('')}</div>` : ''
+}
+
 const phases = ['翻牌前', '翻牌圈', '转牌圈', '河牌圈']
 function topBar(g, room) {
   const mixed = g.players.some((p) => p.kind === 'remote')
@@ -38,6 +71,7 @@ function topBar(g, room) {
 }
 
 function layout(g, me) {
+  const totalPot = pot(g)
   return g.players
     .map((p, i) => {
       const n = (i - me + g.players.length) % g.players.length
@@ -48,19 +82,44 @@ function layout(g, me) {
       const cards = n && !shown ? ['?', '?'] : p.hole
       const title = p.kind === 'human' ? '真人' : p.kind === 'remote' ? 'DeepSeek' : '内置 AI · ' + p.style
       const last = p.last
-      const action = p.folded
-        ? '弃牌'
-        : winner
-        ? '获胜'
-        : shown
-        ? handName([...p.hole, ...g.board])
-        : active && n
-        ? '思考中…'
-        : p.bet && !g.result
-        ? num(p.bet)
-        : last?.label === '过牌' && !g.result
-        ? '过牌'
-        : ''
+
+      let actionText = ''
+      let actionCls = ''
+      if (g.result) {
+        if (p.folded) {
+          actionText = '弃牌'
+          actionCls = 'act-fold'
+        } else if (shown) {
+          actionText = handName([...p.hole, ...g.board])
+          actionCls = winner ? 'act-win' : 'act-hand'
+        } else if (winner) {
+          actionText = '获胜'
+          actionCls = 'act-win'
+        }
+      } else if (p.folded) {
+        actionText = '弃牌'
+        actionCls = 'act-fold'
+      } else if (active && n) {
+        actionText = '思考中…'
+        actionCls = 'act-think'
+      } else if (last?.label) {
+        const mapped = actionDisplay(last.label)
+        actionText = mapped.text
+        actionCls = mapped.cls
+      }
+
+      const showBet = !g.result && p.bet > 0
+      let deltaBadge = ''
+      if (g.result) {
+        const delta = (g.result.payouts[i] || 0) - p.paid
+        const tone = deltaTone(delta)
+        const { tier } = deltaScale(delta, totalPot)
+        if (delta !== 0 || winner) {
+          deltaBadge = `<div class="seat-delta ${tone} tier-${tier}">${signed(delta)}</div>`
+        }
+      }
+
+      const hasTags = actionText || showBet || deltaBadge
       return `<div class="seat pos${n}${n ? '' : ' hero'} ${active ? 'current' : ''} ${
         p.folded ? 'folded' : ''
       } ${winner ? 'winner' : ''}" title="${title}">
@@ -71,13 +130,15 @@ function layout(g, me) {
         g.teams ? team(p) : status ? '<em>' + status + '</em>' : ''
       }</strong>
         <div class="stack"><i></i>${num(p.stack)}</div></div>
-        ${g.dealer === i ? '<b class="dealer" title="庄家位置">D</b>' : ''}
+        ${roleBadges(g, i)}
       </div>
       ${
-        action
-          ? `<div class="bet ${winner ? 'win' : ''}">${
-              !g.result && p.bet && !p.folded && !active ? '<i></i>' : ''
-            }${action}</div>`
+        hasTags
+          ? `<div class="bet-group">
+              ${actionText ? `<span class="action-tag ${actionCls}">${actionText}</span>` : ''}
+              ${showBet ? `<span class="bet-chip"><i></i>${num(p.bet)}</span>` : ''}
+              ${deltaBadge}
+            </div>`
           : ''
       }
     </div>`
@@ -94,24 +155,45 @@ function board(g) {
 }
 
 function results(g, me) {
+  const seatIdx = g.players.indexOf(me)
   const winners = [...new Set(g.result.pots.filter((v) => !v.refund).flatMap((v) => v.winners))]
   const text = winners.map((i) => who(g.players[i], me)).join('、')
   const best = g.result.showdown ? handName([...g.players[winners[0]].hole, ...g.board]) : '其余玩家弃牌'
-  return `<div class="result-copy"><strong>${text} 获胜</strong><span>${best} · 本手净胜 ${signed(
-    g.result.payouts[g.players.indexOf(me)] - me.paid
-  )}</span></div>`
+  const totalPot = pot(g)
+  const delta = (g.result.payouts[seatIdx] || 0) - me.paid
+  const tone = deltaTone(delta)
+  const { tier, pct } = deltaScale(delta, totalPot)
+  const verdict = delta > 0 ? '本手赢得' : delta < 0 ? '本手输掉' : '本手持平'
+  return `<div class="result-pnl ${tone} tier-${tier}">
+      <span class="pnl-label">${verdict}</span>
+      <strong class="pnl-value">${signed(delta)}</strong>
+      <div class="pnl-meter" aria-label="占底池 ${pct}%"><i style="width:${Math.max(
+    delta ? 10 : 0,
+    pct
+  )}%"></i></div>
+      <small>占底池 ${pct}%</small>
+    </div>
+    <div class="result-copy">
+      <strong>${text} 获胜</strong>
+      <span>${best} · 底池 ${num(totalPot)}</span>
+    </div>`
 }
 
 function controls(g, seat, guest) {
   const me = g.players[seat]
-  if (g.result)
-    return `<div class="end">${icon('trophy', 30)}${results(g, me)}
-    <button class="secondary" data-do="result">结算详情</button>
-    ${
-      guest
-        ? '<span>等待房主发牌</span>'
-        : '<button class="primary" data-do="next">下一手 ' + icon('right', 16) + '</button>'
-    }</div>`
+  if (g.result) {
+    const delta = (g.result.payouts[seat] || 0) - me.paid
+    const tone = deltaTone(delta)
+    return `<div class="end end-${tone}">${results(g, me)}
+    <div class="end-buttons">
+      <button class="secondary" data-do="result">结算详情</button>
+      ${
+        guest
+          ? '<span>等待房主发牌</span>'
+          : '<button class="primary" data-do="next">下一手 ' + icon('right', 16) + '</button>'
+      }
+    </div></div>`
+  }
   if (g.actor !== seat) {
     const actor = g.players[g.actor]
     return `<div class="wait"><span class="pulse"></span>${me.folded ? '你已弃牌 · ' : ''}等待 ${escape(
@@ -244,32 +326,81 @@ export function ranking(explain = false) {
     .join('')}</div>`
 }
 
-export function feed(g, me, tab) {
-  if (tab) return ranking()
+function formatTime(ts) {
+  const d = new Date(ts)
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+function historyFeed(records) {
+  const stats = summarizeHistory(records)
+  const netTone = deltaTone(stats.net)
+  const header = `<div class="history-summary">
+    <div><span>总手数</span><b>${stats.total}</b></div>
+    <div><span>盈利局</span><b>${stats.winRate}%</b></div>
+    <div><span>累计净胜</span><b class="pnl-text ${netTone}">${signed(stats.net)}</b></div>
+  </div>`
+  if (!records.length) {
+    return `${header}<div class="history-empty">暂无历史对局记录。<br>打完一手牌后会自动保存在本机浏览器中。</div>`
+  }
+  const items = records
+    .map((rec, idx) => {
+      const tone = deltaTone(rec.delta)
+      const { pct } = deltaScale(rec.delta, rec.pot)
+      const cardsHtml = rec.myHole.map((c) => card(c)).join('')
+      return `<button class="history-item ${tone}" data-do="historyDetail" data-index="${idx}">
+        <div class="history-top">
+          <span class="history-meta">${escape(rec.mode)} · 第 ${rec.handNumber} 手</span>
+          <time>${formatTime(rec.ts)}</time>
+        </div>
+        <div class="history-main">
+          <div class="mini">${cardsHtml}</div>
+          <div class="history-info">
+            <strong>${escape(rec.myHand)}</strong>
+            <small>底池 ${num(rec.pot)} · ${rec.showdown ? '摊牌' : '弃牌结束'}</small>
+          </div>
+          <div class="history-delta ${tone}">
+            <b>${signed(rec.delta)}</b>
+            <span class="history-bar"><i style="width:${Math.max(rec.delta ? 12 : 0, pct)}%"></i></span>
+          </div>
+        </div>
+      </button>`
+    })
+    .join('')
+  return `${header}<div class="history-actions"><small>仅保存在当前浏览器（最多保留 100 手）</small><button class="plain danger-link" data-do="clearHistory">${icon(
+    'trash',
+    14
+  )}清空</button></div><div class="history-list">${items}</div>`
+}
+
+export function feed(g, me, tab, records = []) {
+  if (tab === 1) return historyFeed(records)
+  if (tab === 2) return ranking()
   const rows = []
   for (let s = 0; s <= g.street; s++) {
     const actions = g.history.filter((a) => a.street === s)
     rows.push(`<div class="divider">${streets[s]}${s ? '圈' : ''}</div>`)
     for (const { seat, label, amount } of actions) {
       const p = g.players[seat]
-      rows.push(`<div class="row">${avatar(p.avatar)}<span>${who(p, g.players[me])}</span>
-       <b class="${
-         label === '弃牌' ? 'dim' : label.includes('注') && !label.includes('跟') ? 'accent' : ''
-       }">${label}${amount ? ' ' + num(amount) : ''}</b></div>`)
+      const mapped = actionDisplay(label)
+      rows.push(`<div class="row">${avatar(p.avatar)}<span class="row-name">${who(p, g.players[me])}</span>
+       <span class="row-act ${mapped.cls}">${mapped.text}</span>
+       <b class="row-amount">${amount ? '<i></i>' + num(amount) : ''}</b></div>`)
     }
   }
   if (!g.result) {
     const p = g.players[g.actor]
     rows.push(
-      `<div class="row now">${avatar(p.avatar)}<span>${who(p, g.players[me])}</span><b>${
-        g.actor === me ? '轮到你行动' : '思考中…'
-      }</b></div>`
+      `<div class="row now">${avatar(p.avatar)}<span class="row-name">${who(
+        p,
+        g.players[me]
+      )}</span><span class="row-act act-think">${g.actor === me ? '轮到你行动' : '思考中…'}</span></div>`
     )
   } else rows.push('<button class="plain" data-do="result">查看结算详情 ' + icon('right', 15) + '</button>')
   return rows.join('')
 }
 
-export function paint(g, seat, room, tips, tab) {
+export function paint(g, seat, room, tips, tab, records = []) {
   $('bar').innerHTML = topBar(g, room)
   $('seats').className = 'size' + g.players.length
   $('seats').innerHTML = layout(g, seat)
@@ -278,15 +409,20 @@ export function paint(g, seat, room, tips, tab) {
   $('actions').innerHTML = controls(g, seat, room && !room.host)
   if (g.actor === seat) setAmount(g, legal(g).min)
   $('coach').innerHTML = coach(g, seat, tips)
-  $('tabs').innerHTML = ['牌局记录', '牌型速查']
+  const tabDefs = [
+    ['牌局记录', 'list'],
+    ['历史对局', 'history'],
+    ['牌型速查', 'cards'],
+  ]
+  $('tabs').innerHTML = tabDefs
     .map(
-      (text, i) =>
+      ([text, ico], i) =>
         `<button data-do="tab" class="${i === tab ? 'selected' : ''}" data-index="${i}">${icon(
-          i ? 'cards' : 'list',
-          17
+          ico,
+          16
         )}${text}</button>`
     )
     .join('')
-  $('feedBody').innerHTML = feed(g, seat, tab)
-  if (!tab) $('feedBody').scrollTop = $('feedBody').scrollHeight
+  $('feedBody').innerHTML = feed(g, seat, tab, records)
+  if (tab === 0) $('feedBody').scrollTop = $('feedBody').scrollHeight
 }

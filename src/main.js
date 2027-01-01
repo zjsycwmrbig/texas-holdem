@@ -2,25 +2,37 @@ import { RepoStorage, resolveRepoId } from './lib/repo-storage.js'
 import { deal, act, nextHand } from './poker.js'
 import { localMove, remoteMove, settings, styles } from './ai.js'
 import { Room, nickname, turn } from './room.js'
-import { icon, names } from './art.js'
+import { icon } from './art.js'
 import { $, paint, preset, setAmount, escape, scores, team, coach } from './table.js'
-import { head, setup, aiForm, friendsPage, lobby, summary, settingsPage } from './dialogs.js'
+import { head, setup, aiForm, friendsPage, lobby, summary, settingsPage, historyDetail } from './dialogs.js'
 import { lessons, lessonPage, rankPage } from './learn.js'
 import { guidePage, pickCard } from './guide.js'
+import { pickRandomName, pickUniqueNames, validTemplate } from './names.js'
+import { buildRecord, sanitizeHistory, appendHistory } from './history.js'
 
 const repoId = await resolveRepoId()
 const store = new RepoStorage(repoId)
 const localSignal = document.querySelector('meta[name="local-signal"]')?.content
 let invite = new URL(location.href).searchParams.get('room') || ''
 const dialog = $('dialog')
-let profile = { name: '玩家', pace: 850, tips: true, progress: [], visited: false }
-let options = { size: 5, style: '多种风格', mode: 'local', bb: 20, teams: false }
+let profile = {
+  name: '玩家',
+  nameTemplate: 'normal',
+  pace: 850,
+  tips: true,
+  progress: [],
+  visited: false,
+}
+let options = { size: 5, style: '多种风格', mode: 'local', bb: 20, teams: false, nameTemplate: 'normal' }
+let matchHistory = []
 let game, practiceGame, room, config, previous, aiTimer, aiRequest, testRequest, messageTimer
 let seat = 0,
   tab = 0,
   panel = '',
   course = 0,
-  pending = false
+  pending = false,
+  sessionId = 1,
+  recordedKey = ''
 let guideStep = 0,
   guideChoice = '',
   rankOrigin = 'learn',
@@ -32,6 +44,7 @@ function restore(data) {
     throw Error('备份格式不正确')
   return {
     name: nickname(data.name) || '玩家',
+    nameTemplate: validTemplate(data.nameTemplate),
     pace: data.pace,
     tips: !!data.tips,
     visited: !!data.visited,
@@ -40,8 +53,14 @@ function restore(data) {
 }
 try {
   profile = restore(store.load())
+  options.nameTemplate = profile.nameTemplate
 } catch {
   /* First visit or storage unavailable. */
+}
+try {
+  matchHistory = sanitizeHistory(store.load('history'))
+} catch {
+  matchHistory = []
 }
 function save() {
   try {
@@ -49,6 +68,23 @@ function save() {
   } catch {
     toast('浏览器未允许保存学习进度')
   }
+}
+function saveHistory() {
+  try {
+    store.save(matchHistory, 'history')
+  } catch {
+    /* Storage unavailable or full. */
+  }
+}
+function recordHand() {
+  if (!game?.result) return
+  const key = `${room?.code || 'solo-' + sessionId}-${game.number}`
+  if (recordedKey === key) return
+  recordedKey = key
+  const rec = buildRecord(game, seat, room?.game ? room : null)
+  if (!rec) return
+  matchHistory = appendHistory(matchHistory, rec)
+  saveHistory()
 }
 
 function toast(text) {
@@ -88,13 +124,13 @@ function closePanel() {
   hide()
 }
 function refresh() {
-  paint(game, seat, room?.game ? room : null, profile.tips, tab)
+  paint(game, seat, room?.game ? room : null, profile.tips, tab, matchHistory)
   $('aiButton').classList.toggle('linked', !!config)
 }
-function bot(avatar, remote = false, style = '多种风格') {
+function bot(avatar, remote = false, style = '多种风格', botName = '') {
   return {
     id: 'bot-' + avatar,
-    name: names[avatar],
+    name: botName || pickRandomName(profile.nameTemplate),
     kind: remote ? 'remote' : 'local',
     avatar,
     style: style === '多种风格' ? styles[(avatar - 1) % styles.length] : style,
@@ -109,10 +145,15 @@ function begin(lesson = false) {
   if (!config) options.mode = 'local'
   stopAI()
   hide()
-  const { size, style, mode, teams, bb } = lesson ? { size: 5, mode: 'local', teams: false, bb: 20 } : options
+  sessionId++
+  recordedKey = ''
+  const { size, style, mode, teams, bb, nameTemplate } = lesson
+    ? { size: 5, mode: 'local', teams: false, bb: 20, nameTemplate: profile.nameTemplate }
+    : options
+  const botNames = pickUniqueNames(nameTemplate, size - 1, [profile.name])
   const roster = [{ id: 'me', kind: 'human', name: profile.name, avatar: 0 }]
   for (let i = 1; i < size; i++)
-    roster.push(bot(i, mode === 'remote' || (mode === 'mixed' && i === 1), style))
+    roster.push(bot(i, mode === 'remote' || (mode === 'mixed' && i === 1), style, botNames[i - 1]))
   seat = tab = 0
   game = deal(
     roster.map((p, i) => ({ ...p, team: i % 2 })),
@@ -122,6 +163,7 @@ function begin(lesson = false) {
 }
 function updated() {
   stopAI()
+  if (game?.result) recordHand()
   if (room?.host && room.game) {
     room.game = game
     room.sync()
@@ -192,6 +234,7 @@ function readSetup() {
     mode: $('source').value,
     bb: Number($('blind').value),
     teams: $('teams').checked,
+    nameTemplate: validTemplate($('nameTemplate')?.value),
   }
 }
 function openAI() {
@@ -255,10 +298,14 @@ function joinRoom(host) {
   const code = host ? '' : $('code').value.trim()
   if (!host && !/^\d{4}$/.test(code)) throw Error('请输入四位数字房间码')
   const name = nickname($('nickname').value) || '玩家'
+  const tpl = validTemplate($('nameTemplate')?.value || profile.nameTemplate)
   profile.name = name
+  profile.nameTemplate = tpl
+  options.nameTemplate = tpl
   save()
   stopAI()
   practiceGame = game
+  recordedKey = ''
   show('connecting', '好友组队', '<p>正在连接房间…</p>')
   room = new Room({
     repoId,
@@ -278,6 +325,7 @@ function joinRoom(host) {
       game = room.game
       seat = game.players.findIndex((p) => p.id === room.id)
       pending = false
+      if (game.result) recordHand()
       if (first || panel === 'result') hide()
       refresh()
     },
@@ -322,6 +370,7 @@ function startRoom() {
   if (!room?.host || room.game) return
   checkTeams(room.roster.length, room.teams)
   seat = tab = 0
+  recordedKey = ''
   game = room.game = deal(
     room.roster.map((p, i) => ({ ...p, team: i % 2 })),
     { teams: !!room.teams }
@@ -364,6 +413,7 @@ const commands = {
     checkTeams(next.size, next.teams)
     if (next.mode !== 'local' && !config) return openAI()
     options = next
+    profile.nameTemplate = next.nameTemplate
     profile.visited = true
     save()
     begin()
@@ -375,6 +425,36 @@ const commands = {
     begin(true)
   },
   result: () => show('result', '本手结算', summary(game, game.players[seat])),
+  historyDetail: (i) => {
+    const rec = matchHistory[i]
+    if (rec) show('historyDetail', '历史对局详情', historyDetail(rec))
+  },
+  clearHistory: () => {
+    if (!matchHistory.length) return
+    show(
+      'clearHistory',
+      '清空历史对局',
+      `<p>确定清空本机保存的 ${matchHistory.length} 手历史对局记录吗？此操作无法撤销。</p>
+      <div class="dialog-actions">
+        <button class="secondary" data-do="close">取消</button>
+        <button class="primary" data-do="confirmClearHistory">确认清空</button>
+      </div>`
+    )
+  },
+  confirmClearHistory: () => {
+    matchHistory = []
+    saveHistory()
+    hide()
+    refresh()
+    toast('历史对局记录已清空')
+  },
+  randomName: () => {
+    const input = $('nickname')
+    if (!input) return
+    const tpl = validTemplate($('nameTemplate')?.value || profile.nameTemplate)
+    input.value = pickRandomName(tpl, [input.value.trim()])
+    input.focus()
+  },
   next: () => {
     if (!game.result || (room && !room.host)) return
     profile.visited = true
@@ -403,9 +483,13 @@ const commands = {
   settings: () => show('settings', '偏好设置', settingsPage(profile)),
   savePrefs: () => {
     profile.name = nickname($('nickname').value) || '玩家'
+    profile.nameTemplate = validTemplate($('nameTemplate')?.value || profile.nameTemplate)
+    options.nameTemplate = profile.nameTemplate
     profile.pace = Number($('pace').value)
     save()
+    if (solo() && game?.players?.[0]) game.players[0].name = profile.name
     hide()
+    refresh()
     toast('设置已保存')
   },
   export: backup,
@@ -423,7 +507,9 @@ const commands = {
   },
   backToCourse: () => (rankOrigin === 'guide' ? commands.learn() : commands.quiz()),
   friends: () =>
-    room ? commands.roomInfo() : show('friends', '好友组队', friendsPage(profile.name, invite, localSignal)),
+    room
+      ? commands.roomInfo()
+      : show('friends', '好友组队', friendsPage(profile.name, invite, localSignal, profile.nameTemplate)),
   host: () => joinRoom(true),
   join: () => joinRoom(false),
   deal: startRoom,
@@ -470,7 +556,9 @@ const commands = {
 }
 function addBot(remote) {
   if (!room.host || room.roster.length >= 6) return
-  room.roster.push(bot(room.freeAvatar(), remote))
+  const taken = room.roster.map((p) => p.name)
+  const name = pickRandomName(profile.nameTemplate, taken)
+  room.roster.push(bot(room.freeAvatar(), remote, '多种风格', name))
   room.sync()
 }
 
@@ -507,6 +595,7 @@ document.addEventListener('change', async (e) => {
       const file = e.target.files[0]
       if (file.size > 65536) throw Error()
       profile = restore(store.parseImportJSON(await file.text()))
+      options.nameTemplate = profile.nameTemplate
       save()
       hide()
       refresh()
