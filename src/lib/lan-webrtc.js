@@ -1,17 +1,6 @@
-/**
- * Zero-Backend Host-Authoritative Star-Topology LAN Helper
- *
- * Key properties:
- * - Short room key: default <= 4 characters (4-digit numeric code, e.g. "4827"),
- *   unless explicitly customized by the game author via `maxCodeLength`.
- * - Host-Authoritative Star Topology: Host manages `peers` map up to `maxPlayers - 1`
- *   guests, handles room capacity enforcement ("room-full"), and coordinates/broadcasts
- *   authoritative game state.
- * - Trickle ICE WebRTC DataChannel with China-friendly STUN (no Google STUN stall)
- *   for fast direct LAN P2P, plus race-free WSS relay fallback for AP-isolated Wi-Fi.
- * - Optional custom host / signaling WebSocket endpoint (`brokerUrl`, e.g. LAN IP).
- * - Built-in heartbeat Ping/Pong, real-time RTT (ms), and structured stage diagnostics.
- */
+// Adapted from ai-games-template. Use MQTT or a local signal bus to negotiate
+// WebRTC only. Private hands must never fall back to a shared broker topic.
+import { LocalSignal } from './local-signal.js'
 
 export const DEFAULT_BROKER_URL = "wss://broker.emqx.io:8084/mqtt";
 
@@ -138,6 +127,7 @@ class MiniMqttClient {
         reject(err);
         return;
       }
+      this.ws = ws;
       ws.binaryType = "arraybuffer";
       let settled = false;
 
@@ -291,7 +281,7 @@ export class LanPeer {
     maxPlayers = 2,
     maxCodeLength = 4,
     brokerUrl = DEFAULT_BROKER_URL,
-    forceRelay = false,
+    localSignal = null,
     onMessage,
     onStatus,
     onPeerJoin,
@@ -302,7 +292,8 @@ export class LanPeer {
     this.maxPlayers = Math.max(2, Number(maxPlayers) || 2);
     this.maxCodeLength = Math.max(1, Number(maxCodeLength) || 4);
     this.brokerUrl = normalizeBrokerUrl(brokerUrl);
-    this.forceRelay = Boolean(forceRelay);
+    this.localSignal = localSignal;
+    this.Signal = localSignal ? LocalSignal : MiniMqttClient;
 
     this.onMessage = onMessage || (() => {});
     this.onStatus = onStatus || (() => {});
@@ -394,13 +385,14 @@ export class LanPeer {
     this.onStatus("connecting");
     this._emitDiag("connecting-broker", `正在连接信令 ${this.brokerUrl}`);
 
-    this.mqtt = new MiniMqttClient(
-      this.brokerUrl,
+    this.mqtt = new this.Signal(
+      this.localSignal || this.brokerUrl,
       this.clientId,
       (msg) => this._onSignal(msg),
       () => this._handleSignalDisconnect()
     );
     await this.mqtt.connectAndSubscribe(this.topic);
+    if (!this.mqtt?.ready) throw Error("连接已关闭");
     this._startHeartbeat();
     this.onStatus("waiting");
     this._emitDiag("waiting-peer", `房间 ${this.roomCode} 已就绪，等待玩家加入`);
@@ -419,13 +411,14 @@ export class LanPeer {
     this.onStatus("connecting");
     this._emitDiag("connecting-broker", `正在连接信令 ${this.brokerUrl}`);
 
-    this.mqtt = new MiniMqttClient(
-      this.brokerUrl,
+    this.mqtt = new this.Signal(
+      this.localSignal || this.brokerUrl,
       this.clientId,
       (msg) => this._onSignal(msg),
       () => this._handleSignalDisconnect()
     );
     await this.mqtt.connectAndSubscribe(this.topic);
+    if (!this.mqtt?.ready) throw Error("连接已关闭");
     this._startHeartbeat();
     this.onStatus("waiting");
     this._emitDiag("searching-host", `正在探测房间 ${this.roomCode} 的房主...`);
@@ -460,7 +453,7 @@ export class LanPeer {
       connected: false,
       lastSeen: Date.now(),
       rttMs: null,
-      fallbackTimer: null,
+      connectTimer: null,
       pendingIce: [],
       remoteDescSet: false,
     };
@@ -472,7 +465,7 @@ export class LanPeer {
     if (typeof RTCPeerConnection === "undefined") {
       return false;
     }
-    const pc = new RTCPeerConnection(ICE_CONFIG);
+    const pc = new RTCPeerConnection(this.localSignal ? {iceServers:[]} : ICE_CONFIG);
     slot.pc = pc;
 
     pc.onicecandidate = (ev) => {
@@ -491,13 +484,7 @@ export class LanPeer {
         slot.transport === "webrtc" &&
         (pc.connectionState === "failed" || pc.connectionState === "closed")
       ) {
-        // Fall back to relay if MQTT is still alive, otherwise mark peer left
-        if (this.mqtt?.ready) {
-          slot.transport = "relay";
-          this._emitDiag("connected", "P2P 中断，已自动切换中继保持在线");
-        } else {
-          this._removePeer(slot.id);
-        }
+        this._removePeer(slot.id);
       }
     };
     return true;
@@ -506,20 +493,14 @@ export class LanPeer {
   _bindDataChannel(slot, channel) {
     slot.dc = channel;
     channel.onopen = () => {
-      clearTimeout(slot.fallbackTimer);
+      if (!this.peers.has(slot.id)) return;
+      clearTimeout(slot.connectTimer);
       slot.transport = "webrtc";
       slot.lastSeen = Date.now();
       this._markSlotConnected(slot, "局域网 P2P 直连已建立");
     };
     channel.onclose = () => {
-      if (slot.transport === "webrtc") {
-        if (this.mqtt?.ready) {
-          slot.transport = "relay";
-          this._emitDiag("connected", "P2P 通道关闭，自动回退中继");
-        } else {
-          this._removePeer(slot.id);
-        }
-      }
+      this._removePeer(slot.id);
     };
     channel.onmessage = (ev) => {
       let data = ev.data;
@@ -550,7 +531,7 @@ export class LanPeer {
   _removePeer(peerId) {
     const slot = this.peers.get(peerId);
     if (!slot) return;
-    clearTimeout(slot.fallbackTimer);
+    clearTimeout(slot.connectTimer);
     if (slot.dc) {
       try {
         slot.dc.close();
@@ -599,16 +580,8 @@ export class LanPeer {
   _sendRawToSlot(slot, obj) {
     if (!slot) return false;
     if (slot.transport === "webrtc" && slot.dc && slot.dc.readyState === "open") {
-      slot.dc.send(JSON.stringify(obj));
+      try { slot.dc.send(JSON.stringify(obj)); } catch { return false; }
       return true;
-    }
-    if (this.mqtt?.ready) {
-      return this.mqtt.publish(this.topic, {
-        kind: "app",
-        from: this.clientId,
-        to: slot.id,
-        payload: obj,
-      });
     }
     return false;
   }
@@ -629,12 +602,10 @@ export class LanPeer {
   }
 
   _handleSignalDisconnect() {
-    // Only disconnect peers that are relying on relay
     for (const slot of Array.from(this.peers.values())) {
-      if (slot.transport !== "webrtc") {
-        this._removePeer(slot.id);
-      }
+      if (!slot.connected) this._removePeer(slot.id);
     }
+    this.onStatus("signal-lost");
   }
 
   async _flushPendingIce(slot) {
@@ -650,23 +621,16 @@ export class LanPeer {
   }
 
   async _onSignal(msg) {
-    if (!msg || typeof msg !== "object" || msg.from === this.clientId) return;
+    if (!msg || typeof msg.from !== "string" || msg.from === this.clientId) return;
     if (msg.to && msg.to !== this.clientId) return;
 
-    if (msg.kind === "bye") {
+    if (msg.kind === "bye" && !this.peers.get(msg.from)?.connected) {
       this._removePeer(msg.from);
       return;
     }
 
-    if (msg.kind === "app") {
-      const slot = this.peers.get(msg.from);
-      if (slot) {
-        if (!slot.connected) {
-          slot.transport = "relay";
-          this._markSlotConnected(slot, "中继通道已建立");
-        }
-        this._handleIncomingData(slot, msg.payload);
-      }
+    if (msg.kind === "unavailable" && this.role === "guest" && !this.getPeerCount()) {
+      this.onStatus("unavailable");
       return;
     }
 
@@ -702,31 +666,14 @@ export class LanPeer {
         }
 
         const slot = this._createPeerSlot(msg.from);
-        if (this.forceRelay) {
-          slot.transport = "relay";
-          this.mqtt?.publish(this.topic, {
-            kind: "use-relay",
-            from: this.clientId,
-            to: slot.id,
-          });
-          this._markSlotConnected(slot, "高级跨网模式：已通过 WSS 主机直连");
-          return;
-        }
-        this._emitDiag("negotiating", "发现玩家加入，正在建立局域网 P2P 通道...");
-
-        const hasRtc = this._initRtcForSlot(slot);
-        if (!hasRtc) {
-          slot.transport = "relay";
-          this.mqtt?.publish(this.topic, {
-            kind: "use-relay",
-            from: this.clientId,
-            to: slot.id,
-          });
-          this._markSlotConnected(slot, "已通过中继通道连接");
-          return;
-        }
-
+        const unavailable = () => {
+          if (slot.connected || !this.peers.has(slot.id)) return;
+          this.mqtt?.publish(this.topic, { kind: "unavailable", from: this.clientId, to: slot.id });
+          this._removePeer(slot.id);
+        };
+        slot.connectTimer = setTimeout(unavailable, 10000);
         try {
+          if (!this._initRtcForSlot(slot)) return unavailable();
           this._bindDataChannel(slot, slot.pc.createDataChannel("aigame-lan"));
           const offer = await slot.pc.createOffer();
           await slot.pc.setLocalDescription(offer);
@@ -738,26 +685,8 @@ export class LanPeer {
             sdp: slot.pc.localDescription,
           });
 
-          // If P2P does not open within 3.5s (e.g. AP-isolated Wi-Fi), switch cleanly to relay
-          slot.fallbackTimer = setTimeout(() => {
-            if (!slot.connected && this.mqtt?.ready) {
-              slot.transport = "relay";
-              this.mqtt.publish(this.topic, {
-                kind: "use-relay",
-                from: this.clientId,
-                to: slot.id,
-              });
-              this._markSlotConnected(slot, "局域网直连受限，已自动切换中继通道");
-            }
-          }, 3500);
         } catch {
-          slot.transport = "relay";
-          this.mqtt?.publish(this.topic, {
-            kind: "use-relay",
-            from: this.clientId,
-            to: slot.id,
-          });
-          this._markSlotConnected(slot, "已通过中继通道连接");
+          unavailable();
         }
       } else if (msg.kind === "answer") {
         const slot = this.peers.get(msg.from);
@@ -767,20 +696,14 @@ export class LanPeer {
           slot.remoteDescSet = true;
           await this._flushPendingIce(slot);
         } catch {
-          // fallback timer handles relay cleanly
-        }
-      } else if (msg.kind === "relay-ack") {
-        const slot = this.peers.get(msg.from);
-        if (slot && !slot.connected) {
-          slot.transport = "relay";
-          this._markSlotConnected(slot, "中继通道已确认连接");
+          // connection timer will remove this slot
         }
       }
       return;
     }
 
     // ---- GUEST SIGNALING ----
-    if (msg.kind === "room-full") {
+    if (msg.kind === "room-full" && !this.hostId) {
       clearInterval(this._joinTimer);
       this._emitDiag("room-full", "房间已满");
       this.onStatus("room-full");
@@ -789,24 +712,14 @@ export class LanPeer {
     }
 
     if (msg.kind === "offer") {
-      if (this.hostId && this.hostId !== msg.from) return;
+      if (this.hostId) return;
       clearInterval(this._joinTimer);
       this.hostId = msg.from;
       const slot = this.peers.get(msg.from) || this._createPeerSlot(msg.from);
       this._emitDiag("negotiating", "已连接房主，正在协商局域网 P2P 通道...");
 
-      if (!this._initRtcForSlot(slot)) {
-        slot.transport = "relay";
-        this.mqtt?.publish(this.topic, {
-          kind: "relay-ack",
-          from: this.clientId,
-          to: slot.id,
-        });
-        this._markSlotConnected(slot, "已通过中继通道连接");
-        return;
-      }
-
       try {
+        if (!this._initRtcForSlot(slot)) throw Error();
         slot.pc.ondatachannel = (ev) => this._bindDataChannel(slot, ev.channel);
         await slot.pc.setRemoteDescription(msg.sdp);
         slot.remoteDescSet = true;
@@ -821,25 +734,8 @@ export class LanPeer {
           sdp: slot.pc.localDescription,
         });
       } catch {
-        // host fallback timer will switch to relay
+        this.onStatus("unavailable");
       }
-      return;
-    }
-
-    if (msg.kind === "use-relay") {
-      // CRITICAL FIX: bind hostId even if use-relay arrives before offer
-      if (this.hostId && this.hostId !== msg.from) return;
-      clearInterval(this._joinTimer);
-      this.hostId = msg.from;
-      const slot = this.peers.get(msg.from) || this._createPeerSlot(msg.from);
-      clearTimeout(slot.fallbackTimer);
-      slot.transport = "relay";
-      this.mqtt?.publish(this.topic, {
-        kind: "relay-ack",
-        from: this.clientId,
-        to: slot.id,
-      });
-      this._markSlotConnected(slot, "已通过中继通道连接房主");
     }
   }
 
@@ -875,7 +771,7 @@ export class LanPeer {
       }
     }
     for (const slot of this.peers.values()) {
-      clearTimeout(slot.fallbackTimer);
+      clearTimeout(slot.connectTimer);
       try {
         slot.dc?.close();
       } catch {
