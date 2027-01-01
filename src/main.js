@@ -473,6 +473,16 @@ function joinRoom(host) {
       toast(message)
     },
     update: () => {
+      if (room?.code && !room.host) {
+        const u = new URL(location.href)
+        if (u.searchParams.get('room') !== room.code) {
+          u.searchParams.set('room', room.code)
+          if (netConfig.customWss.trim()) u.searchParams.set('wss', netConfig.customWss.trim())
+          if (netConfig.forceRelay) u.searchParams.set('relay', '1')
+          history.replaceState(null, '', u.pathname + u.search)
+          invite = room.code
+        }
+      }
       if (!room.game) {
         if (panel !== 'ai') displayLobby()
         return

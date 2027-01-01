@@ -109,7 +109,11 @@ export class Room {
         if (status === 'reconnected') {
           this.diag = { ...this.diag, reconnecting: this.reconnecting, note: '信令通道已重连' }
           this.status(this.diag)
-          if (!this.host && !this.peer.getPeerCount() && this.joinedOnce && !this.hostClosed) {
+          if (this.host) {
+            if (this.game || this.roster.length > 1) this.sync()
+          } else if (this.peer.getPeerCount() > 0) {
+            this.requestSync()
+          } else if (this.joinedOnce && !this.hostClosed) {
             this.retryNow()
           }
           return

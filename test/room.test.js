@@ -233,6 +233,21 @@ test('monotonic rev rejects stale snapshots and sync-req returns latest state', 
   assert.equal(sent.get('g1').type, 'state')
   assert.equal(sent.get('g1').rev, rev2.rev)
 
+  // Reconnecting WSS on guest triggers sync-req; on host triggers state broadcast.
+  let guestSyncRequested = false
+  guest.peer.getPeerCount = () => 1
+  guest.peer.sendTo = (id, msg) => {
+    if (id === 'host-peer' && msg.type === 'sync-req') guestSyncRequested = true
+    return true
+  }
+  guest.peer.onStatus('reconnected')
+  assert.equal(guestSyncRequested, true)
+
+  sent.clear()
+  host.peer.onStatus('reconnected')
+  assert.equal(sent.get('g1').type, 'state')
+  assert.ok(sent.get('g1').rev > rev2.rev)
+
   host.close()
   guest.close()
 })
