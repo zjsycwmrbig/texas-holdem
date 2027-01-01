@@ -342,6 +342,7 @@ export class LanPeer {
   constructor({
     repoId = "",
     maxPlayers = 2,
+    maxPeers = null,
     maxCodeLength = 4,
     brokerUrl = DEFAULT_BROKER_URL,
     localSignal = null,
@@ -355,6 +356,7 @@ export class LanPeer {
   } = {}) {
     this.namespace = sanitizeNamespace(repoId);
     this.maxPlayers = Math.max(2, Number(maxPlayers) || 2);
+    this.maxPeers = Math.max(this.maxPlayers - 1, Number(maxPeers) || this.maxPlayers - 1);
     this.maxCodeLength = Math.max(1, Number(maxCodeLength) || 4);
     this.brokerUrl = normalizeBrokerUrl(brokerUrl);
     this.localSignal = localSignal;
@@ -580,6 +582,7 @@ export class LanPeer {
   async joinRoom(rawCode, customBrokerUrl = "") {
     this.close();
     this._closing = false;
+    this.clientId = `ag_${Math.random().toString(36).slice(2, 10)}`;
     if (customBrokerUrl) {
       this.brokerUrl = normalizeBrokerUrl(customBrokerUrl);
     }
@@ -717,6 +720,24 @@ export class LanPeer {
         this.onStatus("connected");
       }
     }
+  }
+
+  dropPeer(peerId) {
+    const slot = this.peers.get(peerId);
+    if (!slot) return;
+    clearTimeout(slot.connectTimer);
+    clearTimeout(slot.fallbackTimer);
+    try {
+      slot.dc?.close();
+    } catch {
+      // ignore
+    }
+    try {
+      slot.pc?.close();
+    } catch {
+      // ignore
+    }
+    this.peers.delete(peerId);
   }
 
   _removePeer(peerId) {
@@ -969,7 +990,7 @@ export class LanPeer {
           return;
         }
 
-        if (this.peers.size >= this.maxPlayers - 1) {
+        if (this.peers.size >= this.maxPeers) {
           this.mqtt?.publish(this.topic, {
             kind: "room-full",
             from: this.clientId,

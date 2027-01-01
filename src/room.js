@@ -76,6 +76,7 @@ export class Room {
       forceRelay: this.forceRelay,
       signalClass,
       maxPlayers: 6,
+      maxPeers: 12,
       onDiagnostics: (info) => {
         this.diag = {
           transport: info.transport || 'none',
@@ -250,11 +251,20 @@ export class Room {
         const rosterEntry = this.roster.find((r) => r.id === playerUid)
         const p = seatIdx >= 0 ? this.game.players[seatIdx] : null
         const reclaimable = p && (rosterEntry?.kind === 'human' || p.kind === 'human' || p.autoPilot)
-        if (!reclaimable) return this.peer.sendTo(peerId, { type: 'deny' })
+        if (!reclaimable) {
+          this.peer.sendTo(peerId, { type: 'deny' })
+          setTimeout(() => this.peer.dropPeer?.(peerId), 300)
+          return
+        }
         const timer = this.graceTimers.get(playerUid)
         if (timer) {
           clearTimeout(timer)
           this.graceTimers.delete(playerUid)
+        }
+        const oldPeer = this.uidPeer.get(playerUid)
+        if (oldPeer && oldPeer !== peerId) {
+          this.peerMap.delete(oldPeer)
+          this.peer.dropPeer?.(oldPeer)
         }
         this.uidPeer.set(playerUid, peerId)
         this.peerMap.set(peerId, playerUid)
@@ -270,6 +280,11 @@ export class Room {
 
       const existing = this.roster.find((p) => p.id === playerUid)
       if (existing) {
+        const oldPeer = this.uidPeer.get(playerUid)
+        if (oldPeer && oldPeer !== peerId) {
+          this.peerMap.delete(oldPeer)
+          this.peer.dropPeer?.(oldPeer)
+        }
         this.uidPeer.set(playerUid, peerId)
         this.peerMap.set(peerId, playerUid)
         existing.online = true
@@ -277,7 +292,11 @@ export class Room {
         this.sync()
         return
       }
-      if (this.roster.length >= 6) return this.peer.sendTo(peerId, { type: 'deny' })
+      if (this.roster.length >= 6) {
+        this.peer.sendTo(peerId, { type: 'deny' })
+        setTimeout(() => this.peer.dropPeer?.(peerId), 300)
+        return
+      }
       this.uidPeer.set(playerUid, peerId)
       this.peerMap.set(peerId, playerUid)
       this.roster.push({
