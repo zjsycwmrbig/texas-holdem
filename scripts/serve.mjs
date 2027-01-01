@@ -9,6 +9,9 @@ import { fileURLToPath } from 'node:url'
 const root = fileURLToPath(new URL('../',import.meta.url))
 const lan = process.argv.includes('--lan')
 const port = Number(process.env.PORT || 8081)
+const addresses = lan ? Object.values(networkInterfaces()).flat()
+  .filter(n => n.family === 'IPv4' && !n.internal).map(n=>n.address) : []
+const preferred = addresses.find(a=>a.startsWith('192.168.')) || addresses[0]
 const rooms = new Map()
 const types = {'.js':'text/javascript','.html':'text/html','.svg':'image/svg+xml','.css':'text/css','.json':'application/json'}
 const fail = (res,status) => res.writeHead(status).end()
@@ -50,14 +53,15 @@ const server = createServer(async (req,res) => {
     const path = pathname === '/' ? 'index.html' : pathname.slice(1)
     if (!/^(index\.html|game\.manifest\.json|assets\/[\w-]+\.svg|src\/(lib\/)?[\w-]+\.(css|js))$/.test(path)) return fail(res,404)
     let data = await readFile(root+path, 'utf8')
-    if (path === 'index.html') data = data.replace('<!-- local-signal -->','<meta name="local-signal" content="./signal">')
+    if (path === 'index.html') {
+      const target = preferred ? '<meta name="lan-host" content="'+preferred+'">' : ''
+      data = data.replace('<!-- local-signal -->','<meta name="local-signal" content="./signal">'+target)
+    }
     res.writeHead(200,{'Content-Type':types[extname(path)]+'; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
     res.end(data)
   } catch { fail(res,400) }
 })
 server.listen(port,lan ? '0.0.0.0' : '127.0.0.1',() => {
   console.log('本机牌桌 http://127.0.0.1:'+port)
-  if (lan) for (const n of Object.values(networkInterfaces()).flat()) {
-    if (n.family === 'IPv4' && !n.internal) console.log('局域网 http://'+n.address+':'+port)
-  }
+  for (const address of addresses) console.log('局域网 http://'+address+':'+port)
 })
