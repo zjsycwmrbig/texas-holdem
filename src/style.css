@@ -662,3 +662,31 @@ dialog:has(.walkthrough) {width:min(550px,96vw)}
   .member-pnl {min-width:58px}
   .member-bar {width:50px}
 }
+
+
+/* Separated action badge on plate top-left (away from bet amount) */
+.plate-action {position:absolute;left:-4px;top:-12px;z-index:3;pointer-events:none;font-size:11px;padding:3px 8px;height:21px}
+.action-tag.act-breaker-loss {background:linear-gradient(135deg,#0f4d3a,#0b2f24);color:#6ee7b7;border-color:#34d39999}
+.action-tag.act-breaker-win {background:linear-gradient(135deg,#6e172f,#450f1e);color:#ff8fa3;border-color:#ff5c72aa}
+.triggered .plate {border-color:#ff9b54;box-shadow:0 0 18px #ff7b3b66}
+.stack.negative {color:#6ee7b7}
+
+/* Top bar & post-hand circuit breaker notices */
+.breaker-pill {color:#ffd485;font-weight:600}
+.breaker-alert {color:#ffb56b;font-size:12px;font-weight:600;margin-top:2px}
+.breaker-banner {background:linear-gradient(135deg,#472617,#2b1814);border:1px solid #ff944d66;color:#ffd0a6;border-radius:12px;padding:10px 14px;font-size:13px;line-height:1.65;margin-bottom:12px;font-weight:600}
+.end.end-breaker {box-shadow:inset 3px 0 0 #ff944d}
+
+/* Setup quick-pick chips & breaker box */
+.quick-picks {display:flex;gap:5px;flex-wrap:wrap;margin-top:4px}
+.chip-pick {height:24px;padding:0 8px;border-radius:7px;background:#2a273d;border:1px solid #ffffff16;color:#cfc9e6;font-size:11px;font-weight:600}
+.chip-pick:hover {background:#3b3557;color:#fff}
+.breaker-box {margin-top:14px;padding:12px 14px;border-radius:13px;background:#161524;border:1px solid #ffffff14}
+.breaker-box>label:first-child {margin-top:0}
+.breaker-box #breakerCustom[hidden] {display:none}
+.breaker-hint {margin-top:10px;font-size:12px;line-height:1.6;color:#a9a2c4}
+
+@media (max-width:740px) {
+  .plate-action {left:-3px;top:-9px;height:16px;padding:0 5px;font-size:9px}
+  .breaker-pill {display:none}
+}

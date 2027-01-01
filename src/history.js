@@ -56,6 +56,7 @@ export function buildRecord(g, seat, room, now = Date.now()) {
     pots: g.result.pots.map((entry) => ({
       amount: entry.amount,
       refund: !!entry.refund,
+      reason: entry.reason || '',
       winners: entry.winners.map((i) => (i === seat ? '我' : g.players[i].name)),
     })),
     players,

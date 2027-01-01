@@ -1,5 +1,5 @@
 import { RepoStorage, resolveRepoId } from './lib/repo-storage.js'
-import { deal, act, nextHand } from './poker.js'
+import { deal, act, nextHand, roundChips, normalizeBreaker, toCents } from './poker.js'
 import { localMove, remoteMove, settings, styles } from './ai.js'
 import { Room, nickname, turn } from './room.js'
 import { icon } from './art.js'
@@ -23,7 +23,16 @@ let profile = {
   progress: [],
   visited: false,
 }
-let options = { size: 5, style: '多种风格', mode: 'local', bb: 20, teams: false, nameTemplate: 'normal' }
+let options = {
+  size: 5,
+  style: '多种风格',
+  mode: 'local',
+  bb: 20,
+  buyIn: 2000,
+  teams: false,
+  nameTemplate: 'normal',
+  breaker: { mode: 'zero', maxLoss: 0, maxWin: 0 },
+}
 let matchHistory = []
 let game, practiceGame, room, config, previous, aiTimer, aiRequest, testRequest, messageTimer
 let seat = 0,
@@ -147,8 +156,16 @@ function begin(lesson = false) {
   hide()
   sessionId++
   recordedKey = ''
-  const { size, style, mode, teams, bb, nameTemplate } = lesson
-    ? { size: 5, mode: 'local', teams: false, bb: 20, nameTemplate: profile.nameTemplate }
+  const { size, style, mode, teams, bb, buyIn, nameTemplate, breaker } = lesson
+    ? {
+        size: 5,
+        mode: 'local',
+        teams: false,
+        bb: 20,
+        buyIn: 2000,
+        nameTemplate: profile.nameTemplate,
+        breaker: { mode: 'zero', maxLoss: 0, maxWin: 0 },
+      }
     : options
   const botNames = pickUniqueNames(nameTemplate, size - 1, [profile.name])
   const roster = [{ id: 'me', kind: 'human', name: profile.name, avatar: 0 }]
@@ -157,7 +174,7 @@ function begin(lesson = false) {
   seat = tab = 0
   game = deal(
     roster.map((p, i) => ({ ...p, team: i % 2 })),
-    { lesson, teams, bb, dealer: Math.max(0, size - 3) }
+    { lesson, teams, bb, buyIn, breaker, dealer: Math.max(0, size - 3) }
   )
   updated()
 }
@@ -217,24 +234,62 @@ function play(type) {
 function setupPage() {
   show('setup', '新建练习桌', setup(options))
   sourceNote()
+  breakerNote()
+}
+function breakerNote() {
+  const modeEl = $('breakerMode')
+  const customEl = $('breakerCustom')
+  const hintEl = $('breakerHint')
+  if (!modeEl || !hintEl) return
+  const mode = modeEl.value
+  if (customEl) customEl.hidden = mode !== 'custom'
+  if (mode === 'zero') {
+    hintEl.textContent = '常规模式：筹码最低到 0，归零后下一手自动补齐初始筹码。初始筹码需大于 0。'
+  } else if (mode === 'unlimited') {
+    hintEl.textContent = '无限制模式：允许初始筹码为 0 或负数，筹码可一直扣成负数，适合记账式对战。'
+  } else {
+    hintEl.textContent = '保护熔断：单人累计净输达止损线将自动限额全下；净赢达止盈线时超额部分退还输家，触线后提示熔断。'
+  }
 }
 function sourceNote() {
-  $('sourceNote').textContent =
+  const el = $('sourceNote')
+  if (!el) return
+  el.textContent =
     $('source').value === 'local'
-      ? '内置 AI 独立判断手牌，无需网络。每人初始 2,000 筹码。'
+      ? '内置 AI 独立判断手牌，无需网络。'
       : ($('source').value === 'mixed'
           ? '第一个对手由 DeepSeek 决策，其余使用内置 AI。'
           : '每个 AI 对手都会调用接口。') +
         (config ? '已配置接口，每次行动可能产生费用。' : '请先在 AI 设置中配置接口。')
 }
+function readRules() {
+  const rawBuyIn = Number($('buyIn')?.value)
+  const rawBb = Number($('blind')?.value)
+  if (!Number.isFinite(rawBuyIn)) throw Error('请填写有效的初始筹码')
+  if (!Number.isFinite(rawBb) || toCents(rawBb) < 2) throw Error('大盲注至少为 0.02')
+  const mode = $('breakerMode')?.value || 'zero'
+  const rawLoss = Number($('maxLoss')?.value || 0)
+  const rawWin = Number($('maxWin')?.value || 0)
+  if (mode === 'custom' && (!Number.isFinite(rawLoss) || rawLoss < 0 || !Number.isFinite(rawWin) || rawWin < 0))
+    throw Error('止损 / 止盈金额不能为负数')
+  if (mode === 'custom' && toCents(rawLoss) <= 0 && toCents(rawWin) <= 0)
+    throw Error('保护熔断模式下请至少设置一项止损或止盈上限')
+  const breaker = normalizeBreaker({ mode, maxLoss: rawLoss, maxWin: rawWin })
+  const buyIn = roundChips(rawBuyIn)
+  const bb = roundChips(rawBb)
+  if (breaker.mode === 'zero' && toCents(buyIn) <= 0)
+    throw Error('常规模式下初始筹码必须大于 0（若要使用 0 或负数，请切换为无限制或保护熔断）')
+  return { buyIn, bb, breaker }
+}
 function readSetup() {
+  const rules = readRules()
   return {
     size: Number($('size').value),
     style: $('style').value,
     mode: $('source').value,
-    bb: Number($('blind').value),
     teams: $('teams').checked,
     nameTemplate: validTemplate($('nameTemplate')?.value),
+    ...rules,
   }
 }
 function openAI() {
@@ -291,7 +346,10 @@ function guide(step = guideStep, choice = '') {
   dialog.querySelector('h3').focus({ preventScroll: true })
 }
 function displayLobby() {
-  if (room && !room.game) show('lobby', '好友房间', lobby(room, config))
+  if (room && !room.game) {
+    show('lobby', '好友房间', lobby(room, config, options))
+    breakerNote()
+  }
 }
 function joinRoom(host) {
   $('toast').hidden = true
@@ -369,11 +427,13 @@ function checkTeams(size, teams) {
 function startRoom() {
   if (!room?.host || room.game) return
   checkTeams(room.roster.length, room.teams)
+  const rules = readRules()
+  options = { ...options, ...rules }
   seat = tab = 0
   recordedKey = ''
   game = room.game = deal(
     room.roster.map((p, i) => ({ ...p, team: i % 2 })),
-    { teams: !!room.teams }
+    { teams: !!room.teams, ...rules }
   )
   hide()
   updated()
@@ -462,6 +522,20 @@ const commands = {
     game = nextHand(game)
     updated()
   },
+  nextReset: () => {
+    if (!game.result || (room && !room.host)) return
+    profile.visited = true
+    save()
+    game = nextHand(game, { resetTriggered: true })
+    updated()
+    toast('已重置触线玩家净胜与筹码，继续下一手')
+  },
+  fillNum: (_, button) => {
+    const input = $(button.dataset.target)
+    if (!input) return
+    input.value = button.dataset.val
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  },
   tips: () => {
     profile.tips = !profile.tips
     save()
@@ -473,8 +547,8 @@ const commands = {
     refresh()
     if (amount) setAmount(game, Number(amount))
   },
-  less: () => setAmount(game, Number($('range').value) - game.bb),
-  more: () => setAmount(game, Number($('range').value) + game.bb),
+  less: () => setAmount(game, roundChips(Number($('range').value) - game.bb)),
+  more: () => setAmount(game, roundChips(Number($('range').value) + game.bb)),
   preset: (i) => setAmount(game, preset(game, i)),
   ai: openAI,
   test: (_, b) => testAI(b),
@@ -586,6 +660,7 @@ document.addEventListener('input', (e) => {
 })
 document.addEventListener('change', async (e) => {
   if (e.target.id === 'source') sourceNote()
+  if (e.target.id === 'breakerMode') breakerNote()
   if (e.target.id === 'group') {
     room.teams = e.target.checked
     room.sync()

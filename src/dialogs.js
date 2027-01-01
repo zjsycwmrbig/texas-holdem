@@ -1,7 +1,7 @@
 import { icon, avatar, card } from './art.js'
-import { escape, signed, team, scores, num, who, deltaTone, deltaScale } from './table.js'
+import { escape, signed, team, scores, num, who, deltaTone, deltaScale, breakerSummary } from './table.js'
 import { official, defaultModel, styles } from './ai.js'
-import { handName, pot } from './poker.js'
+import { handName, pot, roundChips, toCents } from './poker.js'
 import { TEMPLATE_OPTIONS } from './names.js'
 
 export const head = (title, content) =>
@@ -26,8 +26,53 @@ export const inputName = (name, template = 'normal') =>
   </label>
   <label>随机名字模板<select id="nameTemplate">${options(TEMPLATE_OPTIONS, template)}</select></label>`
 
-export function setup({ size, style, bb, mode, teams, nameTemplate = 'normal' }) {
-  return `<p>选择对手、名字模板和盲注。开始新牌局会重置当前练习桌的筹码。</p>
+function quickChips(targetId, values) {
+  return `<div class="quick-picks">${values
+    .map(
+      (v) =>
+        `<button type="button" class="chip-pick" data-do="fillNum" data-target="${targetId}" data-val="${v}">${v}</button>`
+    )
+    .join('')}</div>`
+}
+
+function breakerFields(breaker = { mode: 'zero', maxLoss: 0, maxWin: 0 }) {
+  const mode = breaker.mode || 'zero'
+  return `<div class="breaker-box">
+    <label>熔断模式<select id="breakerMode">${options(
+      [
+        ['zero', '常规模式（到 0 熔断）'],
+        ['unlimited', '无限制（筹码可为负数）'],
+        ['custom', '保护熔断（限损 / 限赢）'],
+      ],
+      mode
+    )}</select></label>
+    <div id="breakerCustom" class="fields" ${mode === 'custom' ? '' : 'hidden'}>
+      <label>单人最多输（止损）
+        <input id="maxLoss" type="number" step="any" min="0" value="${
+          breaker.maxLoss > 0 ? breaker.maxLoss : ''
+        }" placeholder="留空或 0 不限">
+      </label>
+      <label>单人最多赢（止盈）
+        <input id="maxWin" type="number" step="any" min="0" value="${
+          breaker.maxWin > 0 ? breaker.maxWin : ''
+        }" placeholder="留空或 0 不限">
+      </label>
+    </div>
+    <p class="breaker-hint" id="breakerHint"></p>
+  </div>`
+}
+
+export function setup({
+  size,
+  style,
+  bb,
+  buyIn = 2000,
+  mode,
+  teams,
+  nameTemplate = 'normal',
+  breaker = { mode: 'zero', maxLoss: 0, maxWin: 0 },
+}) {
+  return `<p>自由配置筹码（支持小数与负数）、盲注、熔断规则和 AI 名字模板。开始新牌局会重置当前练习桌。</p>
   <div class="fields">
     <label>对手来源<select id="source">${options(
       [
@@ -45,12 +90,19 @@ export function setup({ size, style, bb, mode, teams, nameTemplate = 'normal' })
       [2, 3, 4, 5, 6].map((n) => [n, n + ' 人（含你）']),
       size
     )}</select></label>
-    <label>小盲 / 大盲<select id="blind">${options(
-      [10, 20, 50, 100].map((n) => [n, n / 2 + ' / ' + n]),
-      bb
-    )}</select></label>
+    <label>AI 名字模板<select id="nameTemplate">${options(TEMPLATE_OPTIONS, nameTemplate)}</select></label>
   </div>
-  <label>AI 名字模板<select id="nameTemplate">${options(TEMPLATE_OPTIONS, nameTemplate)}</select></label>
+  <div class="fields">
+    <label>初始筹码（可小数/负数）
+      <input id="buyIn" type="number" step="any" value="${buyIn}" placeholder="如 2000、10.5、0">
+      ${quickChips('buyIn', [0, 10, 100, 2000])}
+    </label>
+    <label>大盲注（小盲为一半）
+      <input id="blind" type="number" step="any" min="0.02" value="${bb}" placeholder="如 0.2、1、20">
+      ${quickChips('blind', [0.2, 1, 2, 20])}
+    </label>
+  </div>
+  ${breakerFields(breaker)}
   <label class="toggle"><input type="checkbox" id="teams" ${
     teams ? 'checked' : ''
   }>分队计分（4 人或 6 人）</label>
@@ -117,8 +169,9 @@ export function friendsPage(name, code, local, template = 'normal') {
     }只与信任的人分享房间码，房主负责发牌和结算。</p>`
 }
 
-export function lobby(room, connected) {
+export function lobby(room, connected, rules = { buyIn: 2000, bb: 20, breaker: { mode: 'zero', maxLoss: 0, maxWin: 0 } }) {
   const { roster, host, teams, code } = room
+  const bText = breakerSummary(rules.breaker) || '常规（到 0 熔断）'
   return `<div class="room-code"><div>房间码<strong>${code}</strong></div><button class="secondary" data-do="copy">${icon(
     'copy',
     16
@@ -152,10 +205,19 @@ export function lobby(room, connected) {
       }</div>`
       )
       .join('')}</div>
+    ${
+      host
+        ? `<div class="fields">
+            <label>初始筹码<input id="buyIn" type="number" step="any" value="${rules.buyIn}"></label>
+            <label>大盲注<input id="blind" type="number" step="any" min="0.02" value="${rules.bb}"></label>
+          </div>
+          ${breakerFields(rules.breaker)}`
+        : ''
+    }
     <p class="note">${
       teams
         ? '两队各 2 或 3 人，可用换座按钮分队。队分为队员累计净胜，队友不能看彼此的底牌。'
-        : '每人 2,000 筹码，盲注 10 / 20。'
+        : `初始筹码 ${num(rules.buyIn)}，盲注 ${num(roundChips(rules.bb / 2))} / ${num(rules.bb)}，${bText}。`
     }开局后离开的玩家由内置 AI 接替。</p>
     ${
       host
@@ -175,13 +237,13 @@ export function lobby(room, connected) {
 function pnlHero(delta, paid, payout, totalPot) {
   const tone = deltaTone(delta)
   const { tier, pct } = deltaScale(delta, totalPot)
-  const label = delta > 0 ? '本手赢得' : delta < 0 ? '本手输掉' : '本手持平'
+  const label = toCents(delta) > 0 ? '本手赢得' : toCents(delta) < 0 ? '本手输掉' : '本手持平'
   return `<div class="pnl-hero ${tone} tier-${tier}">
     <div class="pnl-hero-main">
       <span>${label}</span>
       <strong>${signed(delta)}</strong>
     </div>
-    <div class="pnl-hero-bar"><i style="width:${Math.max(delta ? 10 : 0, pct)}%"></i></div>
+    <div class="pnl-hero-bar"><i style="width:${Math.max(toCents(delta) ? 10 : 0, pct)}%"></i></div>
     <div class="pnl-hero-meta">
       <span>投入 ${num(paid)}</span>
       <span>收回 ${num(payout)}</span>
@@ -204,9 +266,22 @@ function playerResultRow(item, maxDelta, showTeams) {
     <small>${escape(item.hand)}</small>
     <div class="member-pnl ${tone} tier-${tier}">
       <b>${signed(item.delta)}</b>
-      <span class="member-bar"><i style="width:${Math.max(item.delta ? 12 : 0, barPct)}%"></i></span>
+      <span class="member-bar"><i style="width:${Math.max(toCents(item.delta) ? 12 : 0, barPct)}%"></i></span>
     </div>
   </div>`
+}
+
+function potLine(entry, index, names) {
+  const label =
+    entry.reason === 'cap'
+      ? '止盈退回'
+      : entry.refund
+      ? '未跟注退回'
+      : index
+      ? '边池 ' + index
+      : '主池'
+  const suffix = entry.winners.length > 1 && entry.reason !== 'cap' ? ' 平分' : ''
+  return `<p>${label} · ${num(entry.amount)}　${names.join('、')}${suffix}</p>`
 }
 
 export function summary(g, me) {
@@ -214,7 +289,7 @@ export function summary(g, me) {
   const meIdx = ps.indexOf(me)
   const totalPot = pot(g)
   const myPayout = g.result.payouts[meIdx] || 0
-  const myDelta = myPayout - me.paid
+  const myDelta = roundChips(myPayout - me.paid)
   const rows = ps.map((p, i) => {
     const show = p.id === me.id || (g.result.showdown && !p.folded)
     const payout = g.result.payouts[i] || 0
@@ -225,22 +300,41 @@ export function summary(g, me) {
       team: p.team,
       hole: show ? p.hole : [],
       hand: p.folded ? '弃牌' : show ? handName([...p.hole, ...g.board]) : '未亮牌',
-      delta: payout - p.paid,
+      delta: roundChips(payout - p.paid),
     }
   })
-  const maxDelta = Math.max(totalPot, ...rows.map((r) => Math.abs(r.delta)), 1)
+  const maxDelta = Math.max(totalPot, ...rows.map((r) => Math.abs(r.delta)), 0.01)
+  const triggers = g.result.triggers || []
+  const triggerBox = triggers.length
+    ? `<div class="breaker-banner">${triggers
+        .map(
+          (t) =>
+            `${who(ps[t.seat], me)} ${
+              t.type === 'loss' ? '已达最大亏损 ' + num(t.limit) + '（止损熔断）' : '已达最大盈利 ' + num(t.limit) + '（止盈熔断）'
+            }`
+        )
+        .join('<br>')}</div>`
+    : ''
   return `${pnlHero(myDelta, me.paid, myPayout, totalPot)}
+    ${triggerBox}
     ${g.teams ? '<div class="scores">' + scores(g) + '</div>' : ''}
     <div class="members">${rows.map((r) => playerResultRow(r, maxDelta, g.teams)).join('')}</div>
     ${g.result.pots
-      .map(
-        ({ amount, winners, refund }, i) =>
-          `<p>${refund ? '未跟注退回' : i ? '边池 ' + i : '主池'} · ${num(amount)}　${winners
-            .map((i) => who(ps[i], me))
-            .join('、')}${winners.length > 1 ? ' 平分' : ''}</p>`
+      .map((entry, i) =>
+        potLine(
+          entry,
+          i,
+          entry.winners.map((idx) => who(ps[idx], me))
+        )
       )
       .join('')}
-    <p class="note">红色为盈利，绿色为亏损，色条长度表示筹码变动幅度。筹码归零会在下一手补齐初始筹码，累计净胜保留。</p>`
+    <p class="note">红色为盈利，绿色为亏损，色条长度表示筹码变动幅度。${
+      g.breaker?.mode === 'unlimited'
+        ? '当前为无限制模式，筹码可累计为负数。'
+        : g.breaker?.mode === 'custom'
+        ? '当前为保护熔断模式，按累计净胜触发止损/止盈保护。'
+        : '筹码归零会在下一手补齐初始筹码，累计净胜保留。'
+    }</p>`
 }
 
 export function historyDetail(rec) {
@@ -248,10 +342,10 @@ export function historyDetail(rec) {
   const timeStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
     d.getDate()
   ).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-  const maxDelta = Math.max(rec.pot, ...rec.players.map((p) => Math.abs(p.delta)), 1)
+  const maxDelta = Math.max(rec.pot, ...rec.players.map((p) => Math.abs(p.delta)), 0.01)
   return `<div class="history-detail-meta">
       <span>${escape(rec.mode)} · 第 ${rec.handNumber} 手</span>
-      <span>盲注 ${rec.bb / 2} / ${rec.bb} · ${timeStr}</span>
+      <span>盲注 ${num(roundChips(rec.bb / 2))} / ${num(rec.bb)} · ${timeStr}</span>
     </div>
     ${pnlHero(rec.delta, rec.paid, rec.payout, rec.pot)}
     <div class="history-board">
@@ -264,11 +358,12 @@ export function historyDetail(rec) {
     </div>
     <div class="members">${rec.players.map((p) => playerResultRow(p, maxDelta, rec.teams)).join('')}</div>
     ${(rec.pots || [])
-      .map(
-        ({ amount, winners, refund }, i) =>
-          `<p>${refund ? '未跟注退回' : i ? '边池 ' + i : '主池'} · ${num(amount)}　${winners
-            .map((w) => escape(w))
-            .join('、')}${winners.length > 1 ? ' 平分' : ''}</p>`
+      .map((entry, i) =>
+        potLine(
+          entry,
+          i,
+          entry.winners.map((w) => escape(w))
+        )
       )
       .join('')}`
 }

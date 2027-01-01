@@ -5,6 +5,30 @@ export const streets = ['翻牌前', '翻牌', '转牌', '河牌']
 export const hands = ['高牌', '一对', '两对', '三条', '顺子', '同花', '葫芦', '四条', '同花顺', '皇家同花顺']
 export const rank = (c) => ranks.indexOf(c[0]) + 2
 
+export const toCents = (n) => Math.round(Number(n) * 100)
+export const fromCents = (c) => Math.round(c) / 100
+export const roundChips = (n) => fromCents(toCents(n))
+export const chipStep = (bb) => (bb >= 10 ? 1 : bb >= 1 ? 0.1 : 0.01)
+
+export function normalizeBreaker(breaker) {
+  const mode = ['zero', 'unlimited', 'custom'].includes(breaker?.mode) ? breaker.mode : 'zero'
+  const maxLoss = mode === 'custom' && Number(breaker?.maxLoss) > 0 ? roundChips(Number(breaker.maxLoss)) : 0
+  const maxWin = mode === 'custom' && Number(breaker?.maxWin) > 0 ? roundChips(Number(breaker.maxWin)) : 0
+  return { mode, maxLoss, maxWin }
+}
+
+export function available(g, p) {
+  const b = g.breaker || { mode: 'zero', maxLoss: 0, maxWin: 0 }
+  if (b.mode === 'zero') return Math.max(0, roundChips(p.stack))
+  if (b.mode === 'unlimited') return Infinity
+  if (b.maxLoss > 0) return Math.max(0, roundChips(b.maxLoss + p.net - p.paid))
+  return Infinity
+}
+
+export function canActMore(g, p) {
+  return !p.folded && toCents(available(g, p)) > 0
+}
+
 function straight(values) {
   const all = new Set(values)
   if (all.has(14)) all.add(1)
@@ -70,7 +94,7 @@ export function evaluate(cards) {
 }
 
 export const handName = (cards) => hands[Math.floor(evaluate(cards) / 15 ** 5)]
-export const pot = (g) => g.players.reduce((n, p) => n + p.paid, 0)
+export const pot = (g) => roundChips(g.players.reduce((n, p) => n + p.paid, 0))
 
 function shuffled() {
   const cards = [...deck]
@@ -82,11 +106,12 @@ function shuffled() {
   return cards
 }
 
-function pay(p, value) {
-  const amount = Math.min(value, p.stack)
-  p.bet += amount
-  p.paid += amount
-  p.stack -= amount
+function pay(g, p, value) {
+  const cap = available(g, p)
+  const amount = roundChips(Math.max(0, Math.min(value, cap)))
+  p.bet = roundChips(p.bet + amount)
+  p.paid = roundChips(p.paid + amount)
+  p.stack = roundChips(p.stack - amount)
   return amount
 }
 
@@ -97,39 +122,57 @@ function log(g, seat, label, amount = 0) {
 
 export function deal(
   roster,
-  { number = 1, dealer = 0, bb = 20, buyIn = 2000, teams = false, lesson = false } = {}
+  { number = 1, dealer = 0, bb = 20, buyIn = 2000, teams = false, lesson = false, breaker } = {}
 ) {
   const size = roster.length
   if (size < 2 || size > 6 || (lesson && size !== 5)) throw Error('座位数无效')
+  const normBreaker = normalizeBreaker(breaker)
+  const normBb = roundChips(Number(bb))
+  if (!Number.isFinite(normBb) || toCents(normBb) < 2) throw Error('大盲注至少为 0.02')
+  const normBuyIn = Number.isFinite(Number(buyIn)) ? roundChips(Number(buyIn)) : 2000
+  if (normBreaker.mode === 'zero' && toCents(normBuyIn) <= 0)
+    throw Error('常规模式下初始筹码必须大于 0')
   if (lesson) dealer = 3
   const cards = shuffled()
   // Only the introductory example has a fixed hand and flop. Everything else is shuffled.
   const example = ['As', 'Qs', 'Qh', '8s', '4c']
   if (lesson) cards.splice(0, cards.length, ...cards.filter((c) => !example.includes(c)))
-  const players = roster.map(({ id, name, kind, avatar, style, team, stack, net }, i) => ({
-    id,
-    name,
-    kind,
-    avatar,
-    style,
-    team,
-    stack: stack || buyIn,
-    net: net || 0,
-    hole: lesson && !i ? example.slice(0, 2) : cards.splice(0, 2),
-    bet: 0,
-    paid: 0,
-    actedAt: null,
-    folded: false,
-    last: null,
-  }))
+  const players = roster.map(({ id, name, kind, avatar, style, team, stack, net }, i) => {
+    const hasStack = typeof stack === 'number' && Number.isFinite(stack)
+    const resolvedStack =
+      normBreaker.mode === 'zero'
+        ? hasStack && toCents(stack) > 0
+          ? roundChips(stack)
+          : normBuyIn
+        : hasStack
+        ? roundChips(stack)
+        : normBuyIn
+    return {
+      id,
+      name,
+      kind,
+      avatar,
+      style,
+      team,
+      stack: resolvedStack,
+      net: roundChips(net || 0),
+      hole: lesson && !i ? example.slice(0, 2) : cards.splice(0, 2),
+      bet: 0,
+      paid: 0,
+      actedAt: null,
+      folded: false,
+      last: null,
+    }
+  })
   if (lesson) cards.unshift(...example.slice(2))
   const sbSeat = size === 2 ? dealer : (dealer + 1) % size
   const bbSeat = (sbSeat + 1) % size
   const g = {
     number,
     dealer,
-    bb,
-    buyIn,
+    bb: normBb,
+    buyIn: normBuyIn,
+    breaker: normBreaker,
     sbSeat,
     bbSeat,
     teams,
@@ -138,25 +181,33 @@ export function deal(
     cards,
     board: [],
     street: 0,
-    target: bb,
-    minRaise: bb,
+    target: normBb,
+    minRaise: normBb,
     history: [],
     actor: -1,
     result: null,
   }
-  log(g, sbSeat, '小盲', pay(players[sbSeat], bb / 2))
-  log(g, bbSeat, '大盲', pay(players[bbSeat], bb))
+  const sbAmount = roundChips(normBb / 2)
+  log(g, sbSeat, '小盲', pay(g, players[sbSeat], sbAmount))
+  log(g, bbSeat, '大盲', pay(g, players[bbSeat], normBb))
   advance(g, bbSeat)
   if (lesson) {
     for (let i = 0; i < size; i++) act(g, g.actor, { type: legal(g).call ? 'call' : 'check' })
-    act(g, g.actor, { type: 'raise', to: bb * 2 })
+    act(g, g.actor, { type: 'raise', to: roundChips(normBb * 2) })
   }
   return g
 }
 
-export function nextHand(g) {
+export function nextHand(g, { resetTriggered = false } = {}) {
   if (!g.result) throw Error('牌局尚未结束')
-  return deal(g.players, {
+  const triggeredSeats = new Set((g.result.triggers || []).map((t) => t.seat))
+  const nextPlayers = g.players.map((p, i) => {
+    if (resetTriggered && triggeredSeats.has(i)) {
+      return { ...p, net: 0, stack: g.buyIn }
+    }
+    return p
+  })
+  return deal(nextPlayers, {
     ...g,
     number: g.number + 1,
     dealer: (g.dealer + 1) % g.players.length,
@@ -167,29 +218,38 @@ export function nextHand(g) {
 export function legal(g) {
   if (g.result) return null
   const p = g.players[g.actor]
-  const call = Math.min(p.stack, g.target - p.bet)
-  const max = p.bet + p.stack
+  const avail = available(g, p)
+  const unlimited = !Number.isFinite(avail)
+  const need = Math.max(0, roundChips(g.target - p.bet))
+  const call = unlimited ? need : roundChips(Math.min(avail, need))
   // An incomplete all-in doesn't reopen betting until the cumulative increase is a full raise.
-  const reopened = p.actedAt === null || g.target - p.actedAt >= g.minRaise
-  const other = g.players.some((q) => p !== q && !q.folded && q.stack > 0)
-  const canRaise = reopened && other && max > g.target
-  const min = Math.min(max, g.target + g.minRaise)
+  const reopened = p.actedAt === null || toCents(g.target - p.actedAt) >= toCents(g.minRaise)
+  const other = g.players.some((q) => p !== q && canActMore(g, q))
+  const min = unlimited
+    ? roundChips(g.target + g.minRaise)
+    : roundChips(Math.min(p.bet + avail, g.target + g.minRaise))
+  const max = unlimited
+    ? roundChips(Math.max(min + g.bb * 10, g.target + Math.max(pot(g) * 3, g.bb * 20)))
+    : roundChips(p.bet + avail)
+  const canRaise = reopened && other && toCents(max) > toCents(g.target)
   return {
     call,
     max,
     min,
     canRaise,
-    actions: ['fold', call ? 'call' : 'check', ...(canRaise ? ['raise'] : [])],
+    unlimited,
+    available: avail,
+    actions: ['fold', toCents(call) > 0 ? 'call' : 'check', ...(canRaise ? ['raise'] : [])],
   }
 }
 
 export function validMove(g, move) {
   const l = legal(g)
-  return (
-    !!l &&
-    l.actions.includes(move?.type) &&
-    (move.type !== 'raise' || (Number.isSafeInteger(move.to) && move.to >= l.min && move.to <= l.max))
-  )
+  if (!l || !l.actions.includes(move?.type)) return false
+  if (move.type !== 'raise') return true
+  if (typeof move.to !== 'number' || !Number.isFinite(move.to)) return false
+  if (Math.abs(move.to - roundChips(move.to)) > 1e-6) return false
+  return toCents(move.to) >= toCents(l.min) && toCents(move.to) <= toCents(l.max)
 }
 
 export function act(g, seat, move) {
@@ -203,13 +263,13 @@ export function act(g, seat, move) {
   } else if (move.type === 'check') {
     label = '过牌'
   } else if (move.type === 'call') {
-    amount = pay(p, g.target - p.bet)
-    label = p.stack ? '跟注' : '全下'
+    amount = pay(g, p, roundChips(g.target - p.bet))
+    label = toCents(available(g, p)) > 0 ? '跟注' : '全下'
   } else {
-    pay(p, move.to - p.bet)
-    label = !p.stack ? '全下至' : g.target ? '加注至' : '下注'
+    pay(g, p, roundChips(move.to - p.bet))
+    label = toCents(available(g, p)) <= 0 ? '全下至' : toCents(g.target) > 0 ? '加注至' : '下注'
     amount = p.bet
-    g.minRaise = Math.max(g.minRaise, p.bet - g.target)
+    g.minRaise = roundChips(Math.max(g.minRaise, p.bet - g.target))
     g.target = p.bet
   }
   p.actedAt = g.target
@@ -221,14 +281,14 @@ function advance(g, after) {
   const ps = g.players
   const live = ps.filter((p) => !p.folded)
   if (live.length === 1) return settle(g, false)
-  const able = live.filter((p) => p.stack > 0)
-  if (able.length === 1) g.target = Math.max(...live.map((p) => p.bet))
+  const able = live.filter((p) => canActMore(g, p))
+  if (able.length === 1) g.target = roundChips(Math.max(...live.map((p) => p.bet)))
   for (;;) {
     for (let i = 1; i <= ps.length; i++) {
       const seat = (after + i) % ps.length,
         p = ps[seat]
-      if (p.folded || !p.stack) continue
-      if (p.bet < g.target || (p.actedAt === null && able.length > 1)) {
+      if (!canActMore(g, p)) continue
+      if (toCents(p.bet) < toCents(g.target) || (p.actedAt === null && able.length > 1)) {
         g.actor = seat
         return
       }
@@ -241,7 +301,7 @@ function advance(g, after) {
     for (const p of ps) {
       p.bet = 0
       p.actedAt = null
-      if (!p.folded && p.stack) p.last = null
+      if (canActMore(g, p)) p.last = null
     }
     after = g.dealer
   }
@@ -249,36 +309,106 @@ function advance(g, after) {
 
 // Build a layer for each distinct contribution. Split odd chips clockwise left of the button.
 export function distribute(players, dealer, scores) {
-  const levels = [...new Set(players.map((p) => p.paid))].filter(Boolean).sort((a, b) => a - b)
-  const payouts = players.map(() => 0),
+  const allIntegers = players.every((p) => toCents(p.paid) % 100 === 0)
+  const scale = allIntegers ? 1 : 100
+  const toUnits = (v) => Math.round(Number(v) * scale)
+  const fromUnits = (u) => roundChips(u / scale)
+
+  const levels = [...new Set(players.map((p) => toUnits(p.paid)))].filter(Boolean).sort((a, b) => a - b)
+  const payoutUnits = players.map(() => 0),
     pots = []
   let previous = 0
   for (const level of levels) {
     const seats = players
       .map((_, i) => (dealer + 1 + i) % players.length)
-      .filter((i) => players[i].paid >= level)
-    const amount = (level - previous) * seats.length
+      .filter((i) => toUnits(players[i].paid) >= level)
+    const amountUnits = (level - previous) * seats.length
     previous = level
     const eligible = seats.filter((i) => !players[i].folded)
     const best = Math.max(...eligible.map((i) => scores[i]))
     const winners = eligible.filter((i) => scores[i] === best)
     if (!winners.length) throw Error('底池缺少有效玩家')
     winners.forEach((i, k) => {
-      payouts[i] += Math.floor(amount / winners.length) + Number(k < amount % winners.length)
+      payoutUnits[i] += Math.floor(amountUnits / winners.length) + Number(k < amountUnits % winners.length)
     })
-    pots.push({ amount, winners, refund: seats.length === 1 })
+    pots.push({ amount: fromUnits(amountUnits), winners, refund: seats.length === 1 })
   }
-  return { payouts, pots }
+  return { payouts: payoutUnits.map(fromUnits), pots }
+}
+
+function applyWinCap(g, payouts, pots) {
+  const maxWin = g.breaker?.mode === 'custom' ? g.breaker.maxWin : 0
+  if (!(maxWin > 0)) return
+  const ps = g.players
+  let excessCents = 0
+  ps.forEach((p, i) => {
+    const allowedGain = Math.max(0, toCents(maxWin - p.net))
+    const actualGain = toCents(payouts[i] - p.paid)
+    if (actualGain > allowedGain) {
+      const cut = actualGain - allowedGain
+      payouts[i] = fromCents(toCents(payouts[i]) - cut)
+      excessCents += cut
+    }
+  })
+  if (excessCents <= 0) return
+
+  // Refund capped excess proportionally to net-losing contributors to keep chips conserved.
+  const order = ps.map((_, i) => (g.dealer + 1 + i) % ps.length)
+  const losers = order
+    .map((i) => ({ seat: i, loss: Math.max(0, toCents(ps[i].paid - payouts[i])) }))
+    .filter((entry) => entry.loss > 0)
+  const totalLoss = losers.reduce((sum, entry) => sum + entry.loss, 0)
+  if (totalLoss <= 0) return
+
+  let remaining = excessCents
+  const shares = losers.map((entry) => {
+    const raw = (excessCents * entry.loss) / totalLoss
+    const floored = Math.min(entry.loss, Math.floor(raw))
+    remaining -= floored
+    return { ...entry, add: floored, frac: raw - floored }
+  })
+  shares
+    .sort((a, b) => b.frac - a.frac)
+    .forEach((entry) => {
+      if (remaining > 0 && entry.add < entry.loss) {
+        entry.add += 1
+        remaining -= 1
+      }
+    })
+  const refundedSeats = []
+  let refundedTotal = 0
+  for (const entry of shares) {
+    if (entry.add > 0) {
+      payouts[entry.seat] = fromCents(toCents(payouts[entry.seat]) + entry.add)
+      refundedSeats.push(entry.seat)
+      refundedTotal += entry.add
+    }
+  }
+  if (refundedTotal > 0) {
+    pots.push({ amount: fromCents(refundedTotal), winners: refundedSeats, refund: true, reason: 'cap' })
+  }
 }
 
 function settle(g, showdown) {
   const scores = g.players.map((p) => (showdown && !p.folded ? evaluate([...g.board, ...p.hole]) : 0))
   const { payouts, pots } = distribute(g.players, g.dealer, scores)
+  applyWinCap(g, payouts, pots)
   g.players.forEach((p, i) => {
-    p.stack += payouts[i]
-    p.net += payouts[i] - p.paid
+    p.stack = roundChips(p.stack + payouts[i])
+    p.net = roundChips(p.net + payouts[i] - p.paid)
   })
-  g.result = { showdown, payouts, pots }
+  const triggers = []
+  if (g.breaker?.mode === 'custom') {
+    g.players.forEach((p, i) => {
+      if (g.breaker.maxLoss > 0 && toCents(p.net) <= -toCents(g.breaker.maxLoss)) {
+        triggers.push({ seat: i, type: 'loss', limit: g.breaker.maxLoss, net: p.net })
+      }
+      if (g.breaker.maxWin > 0 && toCents(p.net) >= toCents(g.breaker.maxWin)) {
+        triggers.push({ seat: i, type: 'win', limit: g.breaker.maxWin, net: p.net })
+      }
+    })
+  }
+  g.result = { showdown, payouts, pots, triggers }
   g.actor = -1
 }
 

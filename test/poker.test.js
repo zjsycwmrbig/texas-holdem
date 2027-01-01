@@ -47,7 +47,7 @@ test('lesson plays live from the flop, advances to normal play', () => {
   assert.throws(() => act(g, 2, { type: 'call' }))
   assert.throws(() => play(g, 'check'))
   assert.throws(() => play(g, 'raise', 79))
-  assert.throws(() => play(g, 'raise', 100.5))
+  assert.throws(() => play(g, 'raise', 100.123))
   while (!g.result) play(g, legal(g).call ? 'call' : 'check')
   assert.equal(g.board.length, 5)
   assert.equal(g.result.showdown, true)

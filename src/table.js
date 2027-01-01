@@ -1,15 +1,19 @@
-import { legal, pot, streets, handName, hands, ranks } from './poker.js'
+import { legal, pot, streets, handName, hands, ranks, roundChips, chipStep, toCents } from './poker.js'
 import { avatar, card, chips, icon } from './art.js'
 import { teamTotals } from './room.js'
 import { summarizeHistory } from './history.js'
 
+const formatter = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
 export const escape = (v) =>
   String(v).replace(
     /[&<>"']/g,
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])
   )
-export const num = (n) => n.toLocaleString('en-US')
-export const signed = (n) => (n > 0 ? '+' + num(n) : num(n))
+export const num = (n) => formatter.format(roundChips(Number(n) || 0))
+export const signed = (n) => {
+  const v = roundChips(Number(n) || 0)
+  return v > 0 ? '+' + formatter.format(v) : formatter.format(v)
+}
 export const $ = (id) => document.getElementById(id)
 export const who = (p, me) => (p.id === me.id ? '我' : escape(p.name))
 export const team = (p) => `<b class="team t${p.team}">${p.team ? '蓝' : '红'}队</b>`
@@ -19,8 +23,18 @@ export function scores(g) {
     .join('')
 }
 
+export function breakerSummary(breaker) {
+  if (!breaker || breaker.mode === 'zero') return ''
+  if (breaker.mode === 'unlimited') return '无限制'
+  const parts = []
+  if (breaker.maxLoss > 0) parts.push('限损 ' + num(breaker.maxLoss))
+  if (breaker.maxWin > 0) parts.push('限赢 ' + num(breaker.maxWin))
+  return parts.length ? parts.join(' · ') : '保护熔断'
+}
+
 export function deltaTone(delta) {
-  return delta > 0 ? 'gain' : delta < 0 ? 'loss' : 'flat'
+  const c = toCents(delta)
+  return c > 0 ? 'gain' : c < 0 ? 'loss' : 'flat'
 }
 
 export function deltaScale(delta, totalPot) {
@@ -54,11 +68,13 @@ const phases = ['翻牌前', '翻牌圈', '转牌圈', '河牌圈']
 function topBar(g, room) {
   const mixed = g.players.some((p) => p.kind === 'remote')
   const title = room ? '房间 ' + room.code : mixed ? 'DeepSeek 对战' : g.lesson ? 'AI 翻牌练习' : 'AI 练习桌'
+  const bText = breakerSummary(g.breaker)
   return `<button data-do="${room ? 'roomInfo' : 'setup'}" class="mode"><i></i>${title} ${icon(
     'down',
     15
   )}</button>
-    <span class="bar-item">${icon('chip', 16)} 盲注 ${g.bb / 2} / ${g.bb}</span>
+    <span class="bar-item">${icon('chip', 16)} 盲注 ${num(roundChips(g.bb / 2))} / ${num(g.bb)}</span>
+    ${bText ? `<span class="bar-item breaker-pill">${bText}</span>` : ''}
     ${
       g.lesson
         ? `<button class="demo-entry" data-do="guide" data-index="0">${icon('play', 14)}动画带练</button>`
@@ -72,6 +88,10 @@ function topBar(g, room) {
 
 function layout(g, me) {
   const totalPot = pot(g)
+  const triggerBySeat = new Map()
+  for (const t of g.result?.triggers || []) {
+    if (!triggerBySeat.has(t.seat)) triggerBySeat.set(t.seat, t)
+  }
   return g.players
     .map((p, i) => {
       const n = (i - me + g.players.length) % g.players.length
@@ -82,10 +102,15 @@ function layout(g, me) {
       const cards = n && !shown ? ['?', '?'] : p.hole
       const title = p.kind === 'human' ? '真人' : p.kind === 'remote' ? 'DeepSeek' : '内置 AI · ' + p.style
       const last = p.last
+      const trig = triggerBySeat.get(i)
 
+      // Action / status badge sits on the player plate (never repeats 小盲 / 大盲).
       let actionText = ''
       let actionCls = ''
-      if (g.result) {
+      if (trig) {
+        actionText = trig.type === 'loss' ? '止损熔断' : '止盈熔断'
+        actionCls = trig.type === 'loss' ? 'act-breaker-loss' : 'act-breaker-win'
+      } else if (g.result) {
         if (p.folded) {
           actionText = '弃牌'
           actionCls = 'act-fold'
@@ -102,45 +127,39 @@ function layout(g, me) {
       } else if (active && n) {
         actionText = '思考中…'
         actionCls = 'act-think'
-      } else if (last?.label) {
+      } else if (last?.label && last.label !== '小盲' && last.label !== '大盲') {
         const mapped = actionDisplay(last.label)
         actionText = mapped.text
         actionCls = mapped.cls
       }
 
-      const showBet = !g.result && p.bet > 0
-      let deltaBadge = ''
+      // Table-side bet area shows ONLY the numeric bet chip during play, or the PnL badge after showdown.
+      let tableBadge = ''
       if (g.result) {
-        const delta = (g.result.payouts[i] || 0) - p.paid
+        const delta = roundChips((g.result.payouts[i] || 0) - p.paid)
         const tone = deltaTone(delta)
         const { tier } = deltaScale(delta, totalPot)
-        if (delta !== 0 || winner) {
-          deltaBadge = `<div class="seat-delta ${tone} tier-${tier}">${signed(delta)}</div>`
+        if (toCents(delta) !== 0 || winner) {
+          tableBadge = `<div class="seat-delta ${tone} tier-${tier}">${signed(delta)}</div>`
         }
+      } else if (toCents(p.bet) > 0) {
+        tableBadge = `<span class="bet-chip"><i></i>${num(p.bet)}</span>`
       }
 
-      const hasTags = actionText || showBet || deltaBadge
       return `<div class="seat pos${n}${n ? '' : ' hero'} ${active ? 'current' : ''} ${
         p.folded ? 'folded' : ''
-      } ${winner ? 'winner' : ''}" title="${title}">
+      } ${winner ? 'winner' : ''} ${trig ? 'triggered' : ''}" title="${title}">
       <div class="pocket${shown ? ' shown' : ''}">${cards.map((c) => card(c)).join('')}</div>
       <div class="plate">
         <div class="portrait">${avatar(p.avatar)}</div>
         <div class="identity"><strong><span>${n ? escape(p.name) : '我'}</span>${
         g.teams ? team(p) : status ? '<em>' + status + '</em>' : ''
       }</strong>
-        <div class="stack"><i></i>${num(p.stack)}</div></div>
+        <div class="stack${toCents(p.stack) < 0 ? ' negative' : ''}"><i></i>${num(p.stack)}</div></div>
+        ${actionText ? `<span class="plate-action action-tag ${actionCls}">${actionText}</span>` : ''}
         ${roleBadges(g, i)}
       </div>
-      ${
-        hasTags
-          ? `<div class="bet-group">
-              ${actionText ? `<span class="action-tag ${actionCls}">${actionText}</span>` : ''}
-              ${showBet ? `<span class="bet-chip"><i></i>${num(p.bet)}</span>` : ''}
-              ${deltaBadge}
-            </div>`
-          : ''
-      }
+      ${tableBadge ? `<div class="bet-group">${tableBadge}</div>` : ''}
     </div>`
     })
     .join('')
@@ -160,15 +179,24 @@ function results(g, me) {
   const text = winners.map((i) => who(g.players[i], me)).join('、')
   const best = g.result.showdown ? handName([...g.players[winners[0]].hole, ...g.board]) : '其余玩家弃牌'
   const totalPot = pot(g)
-  const delta = (g.result.payouts[seatIdx] || 0) - me.paid
+  const delta = roundChips((g.result.payouts[seatIdx] || 0) - me.paid)
   const tone = deltaTone(delta)
   const { tier, pct } = deltaScale(delta, totalPot)
-  const verdict = delta > 0 ? '本手赢得' : delta < 0 ? '本手输掉' : '本手持平'
+  const verdict = toCents(delta) > 0 ? '本手赢得' : toCents(delta) < 0 ? '本手输掉' : '本手持平'
+  const triggers = g.result.triggers || []
+  const triggerNote = triggers.length
+    ? `<span class="breaker-alert">熔断触发：${triggers
+        .map(
+          (t) =>
+            `${who(g.players[t.seat], me)}${t.type === 'loss' ? '达最大亏损' : '达最大盈利'} ${num(t.limit)}`
+        )
+        .join('；')}</span>`
+    : ''
   return `<div class="result-pnl ${tone} tier-${tier}">
       <span class="pnl-label">${verdict}</span>
       <strong class="pnl-value">${signed(delta)}</strong>
       <div class="pnl-meter" aria-label="占底池 ${pct}%"><i style="width:${Math.max(
-    delta ? 10 : 0,
+    toCents(delta) ? 10 : 0,
     pct
   )}%"></i></div>
       <small>占底池 ${pct}%</small>
@@ -176,20 +204,24 @@ function results(g, me) {
     <div class="result-copy">
       <strong>${text} 获胜</strong>
       <span>${best} · 底池 ${num(totalPot)}</span>
+      ${triggerNote}
     </div>`
 }
 
 function controls(g, seat, guest) {
   const me = g.players[seat]
   if (g.result) {
-    const delta = (g.result.payouts[seat] || 0) - me.paid
+    const delta = roundChips((g.result.payouts[seat] || 0) - me.paid)
     const tone = deltaTone(delta)
-    return `<div class="end end-${tone}">${results(g, me)}
+    const triggered = (g.result.triggers || []).length > 0
+    return `<div class="end end-${tone}${triggered ? ' end-breaker' : ''}">${results(g, me)}
     <div class="end-buttons">
       <button class="secondary" data-do="result">结算详情</button>
       ${
         guest
-          ? '<span>等待房主发牌</span>'
+          ? '<span>等待房主操作</span>'
+          : triggered
+          ? '<button class="secondary" data-do="nextReset">重置触线继续</button><button class="primary" data-do="setup">重新开局</button>'
           : '<button class="primary" data-do="next">下一手 ' + icon('right', 16) + '</button>'
       }
     </div></div>`
@@ -201,26 +233,29 @@ function controls(g, seat, guest) {
     )} 行动
      ${actor.kind === 'remote' ? ' · DeepSeek' : ''}</div>`
   }
-  const { call, min, max, canRaise } = legal(g)
+  const { call, min, max, canRaise, unlimited, available } = legal(g)
+  const step = chipStep(g.bb)
+  const callAllIn = !unlimited && toCents(call) >= toCents(available)
+  const presetLabels = unlimited ? ['最小', '1/2 池', '满池', '2 倍池'] : ['最小', '1/2 池', '满池', '全下']
   return `<div class="raise-tools ${canRaise ? '' : 'inactive'}">
       <div class="range-line">
         <button data-do="less" aria-label="减少加注">${icon('minus', 16)}</button>
-        <input id="range" type="range" aria-label="加注总额" min="${min}" max="${max}" value="${min}" ${
+        <input id="range" type="range" aria-label="加注总额" min="${min}" max="${max}" step="${step}" value="${min}" ${
     canRaise ? '' : 'disabled'
   }>
         <button data-do="more" aria-label="增加加注">${icon('plus', 16)}</button>
       </div>
-      <div class="presets">${['最小', '1/2 池', '满池', '全下']
+      <div class="presets">${presetLabels
         .map((text, i) => `<button data-do="preset" data-index="${i}">${text}</button>`)
         .join('')}</div>
     </div>
     <div class="moves">
       <button class="fold" data-do="fold">弃牌</button>
-      <button class="call" data-do="${call ? 'call' : 'check'}">${
-    call ? (call === me.stack ? '全下 ' : '跟注 ') + num(call) : '过牌'
+      <button class="call" data-do="${toCents(call) > 0 ? 'call' : 'check'}">${
+    toCents(call) > 0 ? (callAllIn ? '全下 ' : '跟注 ') + num(call) : '过牌'
   }</button>
       <button class="raise" data-do="raise" ${canRaise ? '' : 'disabled'}><span id="verb">${
-    g.target ? '加注至' : '下注'
+    toCents(g.target) > 0 ? '加注至' : '下注'
   }</span> <b id="amount">${canRaise ? num(min) : '—'}</b></button>
     </div>`
 }
@@ -228,20 +263,26 @@ function controls(g, seat, guest) {
 export function setAmount(g, value) {
   const l = legal(g)
   if (!l?.canRaise) return
-  const a = Math.max(l.min, Math.min(l.max, value))
+  const a = roundChips(Math.max(l.min, Math.min(l.max, value)))
   $('range').value = a
   $('range').style.setProperty('--progress', (100 * (a - l.min)) / (l.max - l.min || 1) + '%')
   $('amount').textContent = num(a)
-  $('verb').textContent = a === l.max ? '全下至' : g.target ? '加注至' : '下注'
+  $('verb').textContent = !l.unlimited && toCents(a) === toCents(l.max) ? '全下至' : toCents(g.target) > 0 ? '加注至' : '下注'
   document
     .querySelectorAll('.presets button')
-    .forEach((el, i) => el.classList.toggle('chosen', a === preset(g, i)))
+    .forEach((el, i) => el.classList.toggle('chosen', toCents(a) === toCents(preset(g, i))))
 }
 
 export function preset(g, i) {
-  const { min, max, call } = legal(g)
-  const size = pot(g) + call
-  return [min, g.target + Math.round(size / 2), g.target + size, max][i]
+  const { min, max, call, unlimited } = legal(g)
+  const size = roundChips(pot(g) + call)
+  const vals = [
+    min,
+    roundChips(g.target + size / 2),
+    roundChips(g.target + size),
+    unlimited ? roundChips(g.target + size * 2) : max,
+  ]
+  return roundChips(Math.max(min, Math.min(max, vals[i])))
 }
 
 export function coach(g, me, enabled) {
@@ -253,7 +294,8 @@ export function coach(g, me, enabled) {
     .reverse()
     .find((r) => cards.filter((c) => c[0] === r).length === 2)
   const extra = label === '一对' ? ' · ' + (pair === 'T' ? '10' : pair) : ''
-  const call = g.result || g.actor !== me ? 0 : legal(g).call
+  const l = g.result || g.actor !== me ? null : legal(g)
+  const call = l ? l.call : 0
   let hint
   if (g.result)
     hint = g.result.showdown
@@ -264,14 +306,14 @@ export function coach(g, me, enabled) {
   else if (g.lesson && g.street === 1 && !p.bet && call === 40)
     hint =
       '你的黑桃 Q 和桌上的红桃 Q 凑成了一对。对手刚放了 40。点“跟注 40”就能继续，底池会从 140 变成 180。点“弃牌”会退出这一手。'
-  else if (call && call === p.stack)
-    hint = `要跟注，你得放入剩下的全部 ${num(call)} 筹码。这叫全下，之后不用再行动。弃牌则保留这 ${num(
+  else if (l && !l.unlimited && toCents(call) > 0 && toCents(call) >= toCents(l.available))
+    hint = `要跟注，你得放入剩余可用额度 ${num(call)} 筹码。这叫全下，之后不用再行动。弃牌则保留这 ${num(
       call
     )}，放弃本手。`
-  else if (call)
+  else if (toCents(call) > 0)
     hint = `本轮最高投入 ${num(g.target)}，你已放 ${num(p.bet)}。跟注只需补差额 ${num(
       call
-    )}，底池会变成 ${num(pot(g) + call)}。弃牌不用再放筹码，但这手就退出了。`
+    )}，底池会变成 ${num(roundChips(pot(g) + call))}。弃牌不用再放筹码，但这手就退出了。`
   else if (!g.street) hint = '你已经下了大盲注，没有人加注。可以免费过牌，也可以加注，让对手重新选择。'
   else if (g.street === 3) hint = '已经没有新牌了。过牌可以把行动权交给下一位，若无人下注就会摊牌。'
   else hint = '当前无需补筹码。过牌能保留手牌，如果有人在你之后下注，还会轮到你选择。'
@@ -361,7 +403,7 @@ function historyFeed(records) {
           </div>
           <div class="history-delta ${tone}">
             <b>${signed(rec.delta)}</b>
-            <span class="history-bar"><i style="width:${Math.max(rec.delta ? 12 : 0, pct)}%"></i></span>
+            <span class="history-bar"><i style="width:${Math.max(toCents(rec.delta) ? 12 : 0, pct)}%"></i></span>
           </div>
         </div>
       </button>`
@@ -385,7 +427,7 @@ export function feed(g, me, tab, records = []) {
       const mapped = actionDisplay(label)
       rows.push(`<div class="row">${avatar(p.avatar)}<span class="row-name">${who(p, g.players[me])}</span>
        <span class="row-act ${mapped.cls}">${mapped.text}</span>
-       <b class="row-amount">${amount ? '<i></i>' + num(amount) : ''}</b></div>`)
+       <b class="row-amount">${toCents(amount) > 0 ? '<i></i>' + num(amount) : ''}</b></div>`)
     }
   }
   if (!g.result) {

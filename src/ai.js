@@ -1,4 +1,4 @@
-import { deck, evaluate, legal, pot, validMove, view } from './poker.js'
+import { deck, evaluate, legal, pot, validMove, view, roundChips } from './poker.js'
 
 export const official = 'https://api.deepseek.com/chat/completions'
 export const defaultModel = 'deepseek-flash'
@@ -36,8 +36,8 @@ export function equity(g, seat, samples = 120, random = Math.random) {
 
 export function localMove(game, random = Math.random) {
   const g = view(game, game.actor)
-  const { call, min, max, canRaise } = legal(g)
-  const { style, stack } = g.players[g.actor]
+  const { call, min, max, canRaise, available, unlimited } = legal(g)
+  const { style } = g.players[g.actor]
   const [caution, aggression] = {
     稳健: [0.085, 0.38],
     激进: [-0.02, 0.84],
@@ -45,13 +45,16 @@ export function localMove(game, random = Math.random) {
     均衡: [0, 0.55],
   }[style] || [0, 0.55]
   const odds = equity(g, g.actor, 100, random)
-  const cost = call / (pot(g) + call)
-  const pressure = call / stack
+  const totalPot = pot(g) + call
+  const cost = totalPot > 0 ? call / totalPot : 0
+  const basis = unlimited ? Math.max(g.bb * 40, totalPot * 2, 1) : Math.max(available, 0.01)
+  const pressure = Math.min(1, call / basis)
   const strong = odds > 0.6 + caution || (odds > 0.4 + caution && g.target <= g.bb)
   const bluff = call <= g.bb && random() < aggression * 0.1
   if (canRaise && (strong || bluff) && random() < aggression && (odds > 0.7 || pressure < 0.18)) {
-    const size = Math.round(((pot(g) + call) * (0.33 + random() * 0.42)) / 5) * 5
-    return { type: 'raise', to: Math.min(max, Math.max(min, g.target + size)) }
+    const unit = g.bb >= 10 ? 5 : g.bb >= 1 ? 0.5 : 0.1
+    const size = roundChips(Math.round((totalPot * (0.33 + random() * 0.42)) / unit) * unit)
+    return { type: 'raise', to: roundChips(Math.min(max, Math.max(min, g.target + size))) }
   }
   if (!call) return { type: 'check' }
   if (odds + random() * 0.09 < cost + caution + pressure * 0.2) return { type: 'fold' }
@@ -130,7 +133,7 @@ export async function remoteMove(game, config, { signal, timeout = 12000, transp
           {
             role: 'system',
             content:
-              '你是无限注德州扑克的一个座位。street 0 到 3 分别是翻牌前、翻牌、转牌、河牌。仅从 actions 选择合法决策，以 JSON 输出，如 {"type":"check"} 或 {"type":"raise","to":120}。to 是本轮总下注的整数，含已投入的 bet，在 minRaiseTo 与 maxRaiseTo 之间。',
+              '你是无限注德州扑克的一个座位。street 0 到 3 分别是翻牌前、翻牌、转牌、河牌。仅从 actions 选择合法决策，以 JSON 输出，如 {"type":"check"} 或 {"type":"raise","to":120}。to 是本轮总下注数值（最多两位小数），含已投入的 bet，在 minRaiseTo 与 maxRaiseTo 之间。',
           },
           { role: 'user', content: JSON.stringify(context(game)) },
         ],
