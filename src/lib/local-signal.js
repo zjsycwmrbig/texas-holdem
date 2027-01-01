@@ -8,11 +8,14 @@ export class LocalSignal {
   }
 
   connectAndSubscribe(topic) {
-    this.url.searchParams.set('room',topic.split('/').at(-2))
-    return new Promise((resolve,reject) => {
-      const events = this.events = new EventSource(this.url)
-      events.onmessage = e => this.message(JSON.parse(e.data))
-      events.onopen = () => { this.ready = true; resolve() }
+    this.url.searchParams.set('room', topic.split('/').at(-2))
+    return new Promise((resolve, reject) => {
+      const events = (this.events = new EventSource(this.url))
+      events.onmessage = (e) => this.message(JSON.parse(e.data))
+      events.onopen = () => {
+        this.ready = true
+        resolve()
+      }
       events.onerror = () => {
         const connected = this.ready
         this.close()
@@ -24,9 +27,16 @@ export class LocalSignal {
 
   publish(topic, obj) {
     if (!this.ready) return false
-    this.queue = this.queue.then(() => fetch(this.url,{
-      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(obj), keepalive:true
-    })).catch(() => {})
+    this.queue = this.queue
+      .then(() =>
+        fetch(this.url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(obj),
+          keepalive: true,
+        })
+      )
+      .catch(() => {})
     return true
   }
 

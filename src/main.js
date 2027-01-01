@@ -12,20 +12,38 @@ const store = new RepoStorage(repoId)
 const localSignal = document.querySelector('meta[name="local-signal"]')?.content
 let invite = new URL(location.href).searchParams.get('room') || ''
 const dialog = $('dialog')
-let profile = {name:'玩家',pace:850,tips:true,progress:[],visited:false}
-let options = {size:5,style:'多种风格',mode:'local',bb:20,teams:false}
+let profile = { name: '玩家', pace: 850, tips: true, progress: [], visited: false }
+let options = { size: 5, style: '多种风格', mode: 'local', bb: 20, teams: false }
 let game, practiceGame, room, config, previous, aiTimer, aiRequest, testRequest, messageTimer
-let seat = 0, tab = 0, panel = '', course = 0, pending = false
+let seat = 0,
+  tab = 0,
+  panel = '',
+  course = 0,
+  pending = false
 const solo = () => !room?.game
 
 function restore(data) {
-  if (!data || !Array.isArray(data.progress) || ![300,850,1600].includes(data.pace)) throw Error('备份格式不正确')
-  return {name:nickname(data.name)||'玩家',pace:data.pace,tips:!!data.tips,visited:!!data.visited,
-    progress:lessons.flatMap((_,i)=>data.progress.includes(i) ? [i] : [])}
+  if (!data || !Array.isArray(data.progress) || ![300, 850, 1600].includes(data.pace))
+    throw Error('备份格式不正确')
+  return {
+    name: nickname(data.name) || '玩家',
+    pace: data.pace,
+    tips: !!data.tips,
+    visited: !!data.visited,
+    progress: lessons.flatMap((_, i) => (data.progress.includes(i) ? [i] : [])),
+  }
 }
-try { profile = restore(store.load()) } catch { /* First visit or storage unavailable. */ }
+try {
+  profile = restore(store.load())
+} catch {
+  /* First visit or storage unavailable. */
+}
 function save() {
-  try { store.save(profile) } catch { toast('浏览器未允许保存学习进度') }
+  try {
+    store.save(profile)
+  } catch {
+    toast('浏览器未允许保存学习进度')
+  }
 }
 
 function toast(text) {
@@ -34,7 +52,9 @@ function toast(text) {
   $('toast').hidden = false
   const parent = dialog.open ? dialog : document.body
   if ($('toast').parentNode !== parent) parent.append($('toast'))
-  messageTimer = setTimeout(() => { $('toast').hidden = true },3500)
+  messageTimer = setTimeout(() => {
+    $('toast').hidden = true
+  }, 3500)
 }
 function hide() {
   testRequest?.abort()
@@ -43,19 +63,19 @@ function hide() {
   dialog.replaceChildren()
   panel = ''
 }
-function show(type,title,html) {
+function show(type, title, html) {
   if (dialog.contains($('toast'))) document.body.append($('toast'))
   panel = type
-  dialog.innerHTML = head(title,html)
+  dialog.innerHTML = head(title, html)
   if (!dialog.open) dialog.showModal()
   dialog.scrollTop = 0
 }
 function closePanel() {
-  if (panel==='ai' && previous==='lobby' && room) {
+  if (panel === 'ai' && previous === 'lobby' && room) {
     testRequest?.abort()
     return displayLobby()
   }
-  if (panel==='ai' && previous==='setup') {
+  if (panel === 'ai' && previous === 'setup') {
     testRequest?.abort()
     return setupPage()
   }
@@ -63,27 +83,36 @@ function closePanel() {
   hide()
 }
 function refresh() {
-  paint(game,seat,room?.game ? room : null,profile.tips,tab)
-  $('aiButton').classList.toggle('linked',!!config)
+  paint(game, seat, room?.game ? room : null, profile.tips, tab)
+  $('aiButton').classList.toggle('linked', !!config)
 }
-function bot(avatar,remote=false,style='多种风格') {
-  return {id:'bot-'+avatar, name:names[avatar],kind:remote?'remote':'local',avatar,
-    style:style==='多种风格' ? styles[(avatar-1)%styles.length] : style}
+function bot(avatar, remote = false, style = '多种风格') {
+  return {
+    id: 'bot-' + avatar,
+    name: names[avatar],
+    kind: remote ? 'remote' : 'local',
+    avatar,
+    style: style === '多种风格' ? styles[(avatar - 1) % styles.length] : style,
+  }
 }
 function stopAI() {
   clearTimeout(aiTimer)
   aiRequest?.abort()
 }
-function begin(lesson=false) {
+function begin(lesson = false) {
   if (room) throw Error('请先离开好友房间')
-  if (!config) options.mode='local'
+  if (!config) options.mode = 'local'
   stopAI()
   hide()
-  const {size,style,mode,teams,bb} = lesson ? {size:5,mode:'local',teams:false,bb:20} : options
-  const roster = [{id:'me',kind:'human',name:profile.name,avatar:0}]
-  for (let i=1;i<size;i++) roster.push(bot(i,mode==='remote'||(mode==='mixed'&&i===1),style))
+  const { size, style, mode, teams, bb } = lesson ? { size: 5, mode: 'local', teams: false, bb: 20 } : options
+  const roster = [{ id: 'me', kind: 'human', name: profile.name, avatar: 0 }]
+  for (let i = 1; i < size; i++)
+    roster.push(bot(i, mode === 'remote' || (mode === 'mixed' && i === 1), style))
   seat = tab = 0
-  game = deal(roster.map((p,i)=>({...p,team:i%2})),{lesson,teams,bb,dealer:Math.max(0,size-3)})
+  game = deal(
+    roster.map((p, i) => ({ ...p, team: i % 2 })),
+    { lesson, teams, bb, dealer: Math.max(0, size - 3) }
+  )
   updated()
 }
 function updated() {
@@ -93,136 +122,168 @@ function updated() {
     room.sync()
   }
   refresh()
-  if (!game.result && (!room || (room.host && room.game)) && game.players[game.actor].kind!=='human') {
-    aiTimer = setTimeout(runAI,profile.pace)
+  if (!game.result && (!room || (room.host && room.game)) && game.players[game.actor].kind !== 'human') {
+    aiTimer = setTimeout(runAI, profile.pace)
   }
 }
 async function runAI() {
   const p = game.players[game.actor]
-  const request = aiRequest = new AbortController()
+  const request = (aiRequest = new AbortController())
   let move
-  if (p.kind==='remote' && config) {
+  if (p.kind === 'remote' && config) {
     try {
-      move = await remoteMove(game,config,{signal:request.signal})
+      move = await remoteMove(game, config, { signal: request.signal })
     } catch (e) {
       if (request.signal.aborted) return
       p.kind = 'local'
-      toast(e.message+'，'+p.name+' 已由内置 AI 接管')
+      toast(e.message + '，' + p.name + ' 已由内置 AI 接管')
     }
   }
   if (request.signal.aborted) return
-  act(game,game.actor,move || localMove(game))
+  act(game, game.actor, move || localMove(game))
   updated()
 }
 
 function play(type) {
-  if (seat!==game.actor || pending) return
-  const move = type==='raise' ? {type,to:Number($('range').value)} : {type}
+  if (seat !== game.actor || pending) return
+  const move = type === 'raise' ? { type, to: Number($('range').value) } : { type }
   if (!room || room.host) {
-    act(game,seat,move)
+    act(game, seat, move)
     updated()
     return
   }
   if (!room.submit(move)) return toast('连接中断，请重新加入')
   pending = true
-  $('actions').querySelectorAll('button').forEach(b=>b.disabled=true)
+  $('actions')
+    .querySelectorAll('button')
+    .forEach((b) => (b.disabled = true))
   const sent = turn(game)
-  setTimeout(()=>{if (pending && turn(game)===sent) { pending=false; refresh(); toast('房主未响应，请重试') }},3000)
+  setTimeout(() => {
+    if (pending && turn(game) === sent) {
+      pending = false
+      refresh()
+      toast('房主未响应，请重试')
+    }
+  }, 3000)
 }
 
 function setupPage() {
-  show('setup','新建练习桌',setup(options))
+  show('setup', '新建练习桌', setup(options))
   sourceNote()
 }
 function sourceNote() {
-  $('sourceNote').textContent = $('source').value==='local'
-    ? '内置 AI 独立判断手牌，无需网络。每人初始 2,000 筹码。'
-    : ($('source').value==='mixed' ? '第一个对手由 DeepSeek 决策，其余使用内置 AI。' : '每个 AI 对手都会调用接口。')+
-      (config?'已配置接口，每次行动可能产生费用。':'请先在 AI 设置中配置接口。')
+  $('sourceNote').textContent =
+    $('source').value === 'local'
+      ? '内置 AI 独立判断手牌，无需网络。每人初始 2,000 筹码。'
+      : ($('source').value === 'mixed'
+          ? '第一个对手由 DeepSeek 决策，其余使用内置 AI。'
+          : '每个 AI 对手都会调用接口。') +
+        (config ? '已配置接口，每次行动可能产生费用。' : '请先在 AI 设置中配置接口。')
 }
 function readSetup() {
-  return {size:Number($('size').value),style:$('style').value,mode:$('source').value,bb:Number($('blind').value),teams:$('teams').checked}
+  return {
+    size: Number($('size').value),
+    style: $('style').value,
+    mode: $('source').value,
+    bb: Number($('blind').value),
+    teams: $('teams').checked,
+  }
 }
 function openAI() {
   if (room?.game) return toast('联机中由房主在开局前配置 AI')
   previous = panel
-  if (panel==='setup') options = readSetup()
-  show('ai','AI 设置',aiForm(config))
+  if (panel === 'setup') options = readSetup()
+  show('ai', 'AI 设置', aiForm(config))
 }
 function readConfig() {
-  return settings({url:$('url').value,key:$('key').value,model:$('model').value})
+  return settings({ url: $('url').value, key: $('key').value, model: $('model').value })
 }
 async function testAI(button) {
   const cfg = readConfig()
   const status = $('testStatus')
-  const request = testRequest = new AbortController()
+  const request = (testRequest = new AbortController())
   button.disabled = true
   status.textContent = '正在用模拟牌局测试…'
   try {
-    await remoteMove(deal([bot(1),bot(2)]),cfg,{signal:request.signal})
+    await remoteMove(deal([bot(1), bot(2)]), cfg, { signal: request.signal })
     status.textContent = '连接成功，模型返回了合法行动'
-  } catch (e) { status.textContent = e.message }
-  finally { button.disabled = false }
+  } catch (e) {
+    status.textContent = e.message
+  } finally {
+    button.disabled = false
+  }
 }
-function applyAI(clear=false) {
+function applyAI(clear = false) {
   config = clear ? null : readConfig()
   if (clear) {
-    options.mode='local'
-    for (const p of room?.roster || game.players) if (p.kind==='remote') p.kind='local'
+    options.mode = 'local'
+    for (const p of room?.roster || game.players) if (p.kind === 'remote') p.kind = 'local'
     if (!room) updated()
-  } else if (previous!=='lobby' && options.mode==='local') options.mode='mixed'
-  $('aiButton').classList.toggle('linked',!!config)
+  } else if (previous !== 'lobby' && options.mode === 'local') options.mode = 'mixed'
+  $('aiButton').classList.toggle('linked', !!config)
   hide()
-  if (previous==='lobby') room.sync()
+  if (previous === 'lobby') room.sync()
   else setupPage()
-  toast(clear?'接口配置已清除':'配置仅当前页面有效')
+  toast(clear ? '接口配置已清除' : '配置仅当前页面有效')
 }
 
-function learn(index=course,answer=null) {
-  course=index
-  if (answer===lessons[index].answer && !profile.progress.includes(index)) {
+function learn(index = course, answer = null) {
+  course = index
+  if (answer === lessons[index].answer && !profile.progress.includes(index)) {
     profile.progress.push(index)
     save()
   }
-  show('learn','新手学堂',lessonPage(index,profile.progress,answer))
+  show('learn', '新手学堂', lessonPage(index, profile.progress, answer))
 }
 function displayLobby() {
-  if (room && !room.game) show('lobby','好友房间',lobby(room,config))
+  if (room && !room.game) show('lobby', '好友房间', lobby(room, config))
 }
 function joinRoom(host) {
-  $('toast').hidden=true
-  const code = host?'':$('code').value.trim()
+  $('toast').hidden = true
+  const code = host ? '' : $('code').value.trim()
   if (!host && !/^\d{4}$/.test(code)) throw Error('请输入四位数字房间码')
   const name = nickname($('nickname').value) || '玩家'
   profile.name = name
   save()
   stopAI()
   practiceGame = game
-  show('connecting','好友组队','<p>正在连接房间…</p>')
+  show('connecting', '好友组队', '<p>正在连接房间…</p>')
   room = new Room({
-    repoId,localSignal,name,code,
-    error:message=>{leave();toast(message)},
-    update:()=>{
+    repoId,
+    localSignal,
+    name,
+    code,
+    error: (message) => {
+      leave()
+      toast(message)
+    },
+    update: () => {
       if (!room.game) {
-        if (panel!=='ai') displayLobby()
+        if (panel !== 'ai') displayLobby()
         return
       }
-      const first=!game || game.players[seat]?.id!==room.id
+      const first = !game || game.players[seat]?.id !== room.id
       game = room.game
-      seat = game.players.findIndex(p=>p.id===room.id)
-      pending=false
-      if (first || panel==='result') hide()
+      seat = game.players.findIndex((p) => p.id === room.id)
+      pending = false
+      if (first || panel === 'result') hide()
       refresh()
     },
-    action:move=>{act(game,game.actor,move);updated()},
-    replace:index=>{
+    action: (move) => {
+      act(game, game.actor, move)
+      updated()
+    },
+    replace: (index) => {
       const p = game.players[index]
-      p.kind='local'
-      p.style='均衡'
-      toast(p.name+' 已离开，由内置 AI 接替')
-      if (game.actor===index) updated()
-      else {room.sync();refresh()}
-    }
+      p.kind = 'local'
+      p.style = '均衡'
+      toast(p.name + ' 已离开，由内置 AI 接替')
+      if (game.actor === index) updated()
+      else {
+        room.sync()
+        refresh()
+      }
+    },
   })
   room.connect()
 }
@@ -232,40 +293,43 @@ function leave() {
   pending = false
   hide()
   if (invite) {
-    history.replaceState(null,'',location.pathname)
+    history.replaceState(null, '', location.pathname)
     invite = ''
   }
   game = practiceGame
   practiceGame = null
   seat = 0
-  if (!config) for (const p of game.players) if (p.kind==='remote') p.kind='local'
+  if (!config) for (const p of game.players) if (p.kind === 'remote') p.kind = 'local'
   updated()
 }
-function checkTeams(size,teams) {
-  if (teams && ![4,6].includes(size)) throw Error('组队请使用 4 人或 6 人桌')
-  if (size<2) throw Error('请邀请好友或添加 AI')
+function checkTeams(size, teams) {
+  if (teams && ![4, 6].includes(size)) throw Error('组队请使用 4 人或 6 人桌')
+  if (size < 2) throw Error('请邀请好友或添加 AI')
 }
 function startRoom() {
   if (!room?.host || room.game) return
-  checkTeams(room.roster.length,room.teams)
-  seat=tab=0
-  game = room.game = deal(room.roster.map((p,i)=>({...p,team:i%2})),{teams:!!room.teams})
+  checkTeams(room.roster.length, room.teams)
+  seat = tab = 0
+  game = room.game = deal(
+    room.roster.map((p, i) => ({ ...p, team: i % 2 })),
+    { teams: !!room.teams }
+  )
   hide()
   updated()
 }
 async function share() {
-  const url = new URL('./',location.href)
+  const url = new URL('./', location.href)
   const lanHost = document.querySelector('meta[name="lan-host"]')?.content
-  if (lanHost && ['localhost','127.0.0.1'].includes(url.hostname)) url.hostname=lanHost
-  url.searchParams.set('room',room.code)
+  if (lanHost && ['localhost', '127.0.0.1'].includes(url.hostname)) url.hostname = lanHost
+  url.searchParams.set('room', room.code)
   try {
     await navigator.clipboard.writeText(url.href)
     toast('邀请链接已复制')
   } catch {
     const box = $('inviteUrl') || document.createElement('input')
-    box.id='inviteUrl'
-    box.readOnly=true
-    box.value=url.href
+    box.id = 'inviteUrl'
+    box.readOnly = true
+    box.value = url.href
     dialog.querySelector('.room-code').after(box)
     box.select()
     toast('请复制已选中的链接')
@@ -273,123 +337,183 @@ async function share() {
 }
 function backup() {
   const link = document.createElement('a')
-  link.href=URL.createObjectURL(new Blob([store.exportJSON(profile)],{type:'application/json'}))
-  link.download='river-club.json'
+  link.href = URL.createObjectURL(new Blob([store.exportJSON(profile)], { type: 'application/json' }))
+  link.download = 'river-club.json'
   link.click()
-  setTimeout(()=>URL.revokeObjectURL(link.href),1000)
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000)
 }
 
 const commands = {
-  table:()=>window.scrollTo({top:0,behavior:'smooth'}),
-  close:closePanel, setup:setupPage,
-  start:()=>{
-    const next=readSetup()
-    checkTeams(next.size,next.teams)
-    if (next.mode!=='local'&&!config) return openAI()
-    options=next
-    profile.visited=true;save()
+  table: () => window.scrollTo({ top: 0, behavior: 'smooth' }),
+  close: closePanel,
+  setup: setupPage,
+  start: () => {
+    const next = readSetup()
+    checkTeams(next.size, next.teams)
+    if (next.mode !== 'local' && !config) return openAI()
+    options = next
+    profile.visited = true
+    save()
     begin()
   },
-  practice:()=>{
+  practice: () => {
     if (!solo()) throw Error('请先离开好友房间再开始练习')
-    profile.tips=true;save()
+    profile.tips = true
+    save()
     begin(true)
   },
-  result:()=>show('result','本手结算',summary(game,game.players[seat])),
-  next:()=>{
-    if (!game.result || (room&&!room.host)) return
-    profile.visited=true;save()
-    game=nextHand(game)
+  result: () => show('result', '本手结算', summary(game, game.players[seat])),
+  next: () => {
+    if (!game.result || (room && !room.host)) return
+    profile.visited = true
+    save()
+    game = nextHand(game)
     updated()
   },
-  tips:()=>{
-    profile.tips=!profile.tips
+  tips: () => {
+    profile.tips = !profile.tips
     save()
-    $('coach').innerHTML=coach(game,seat,profile.tips)
+    $('coach').innerHTML = coach(game, seat, profile.tips)
   },
-  tab:i=>{
+  tab: (i) => {
     const amount = $('range')?.value
-    tab=i
+    tab = i
     refresh()
-    if (amount) setAmount(game,Number(amount))
+    if (amount) setAmount(game, Number(amount))
   },
-  less:()=>setAmount(game,Number($('range').value)-game.bb),
-  more:()=>setAmount(game,Number($('range').value)+game.bb),
-  preset:i=>setAmount(game,preset(game,i)),
-  ai:openAI, test:(_,b)=>testAI(b), saveAI:()=>applyAI(), forget:()=>applyAI(true),
-  settings:()=>show('settings','偏好设置',settingsPage(profile)),
-  savePrefs:()=>{
-    profile.name=nickname($('nickname').value)||'玩家'
-    profile.pace=Number($('pace').value)
-    save();hide();toast('设置已保存')
+  less: () => setAmount(game, Number($('range').value) - game.bb),
+  more: () => setAmount(game, Number($('range').value) + game.bb),
+  preset: (i) => setAmount(game, preset(game, i)),
+  ai: openAI,
+  test: (_, b) => testAI(b),
+  saveAI: () => applyAI(),
+  forget: () => applyAI(true),
+  settings: () => show('settings', '偏好设置', settingsPage(profile)),
+  savePrefs: () => {
+    profile.name = nickname($('nickname').value) || '玩家'
+    profile.pace = Number($('pace').value)
+    save()
+    hide()
+    toast('设置已保存')
   },
-  export:backup,import:()=>$('backup').click(),
-  learn:()=>learn(), lesson:i=>learn(i), answer:i=>learn(course,i),
-  ranking:()=>show('ranking','牌型速查',rankPage()),
-  friends:()=>room ? commands.roomInfo() : show('friends','好友组队',friendsPage(profile.name,invite,localSignal)),
-  host:()=>joinRoom(true),join:()=>joinRoom(false),deal:startRoom,copy:share,
-  leave:()=>{
+  export: backup,
+  import: () => $('backup').click(),
+  learn: () => learn(),
+  lesson: (i) => learn(i),
+  answer: (i) => learn(course, i),
+  ranking: () => show('ranking', '牌型速查', rankPage()),
+  friends: () =>
+    room ? commands.roomInfo() : show('friends', '好友组队', friendsPage(profile.name, invite, localSignal)),
+  host: () => joinRoom(true),
+  join: () => joinRoom(false),
+  deal: startRoom,
+  copy: share,
+  leave: () => {
     if (!room?.game) return leave()
-    show('leave','离开房间',`<p>${room.host?'房主离开会结束所有人的牌局。':'离开后本局将由内置 AI 接替你。'}</p><div class="dialog-actions"><button class="secondary" data-do="close">取消</button><button class="primary" data-do="confirmLeave">离开房间</button></div>`)
+    show(
+      'leave',
+      '离开房间',
+      `<p>${
+        room.host ? '房主离开会结束所有人的牌局。' : '离开后本局将由内置 AI 接替你。'
+      }</p><div class="dialog-actions"><button class="secondary" data-do="close">取消</button><button class="primary" data-do="confirmLeave">离开房间</button></div>`
+    )
   },
-  confirmLeave:leave,
-  roomInfo:()=>show('roomInfo','房间 '+room.code,`
-    <p>WebRTC 直连 · ${room.host?'你是房主':'好友对局'}</p>
-    ${game.teams?'<div class="scores">'+scores(game)+'</div>':''}
-    ${game.players.map(p=>`<div class="member">${escape(p.name)} ${game.teams?team(p):''}<small>${p.kind==='human'?'真人':p.kind==='remote'?'DeepSeek':'内置 AI'}</small> 净胜 ${p.net}</div>`).join('')}
-    <button class="secondary full" data-do="leave">离开房间</button>`),
-  bot:()=>addBot(false),deepBot:()=>config?addBot(true):openAI(),
-  remove:i=>{room.roster.splice(i,1);room.sync()},
-  swap:i=>{
-    const a=room.roster
-    ;[a[i-1],a[i]]=[a[i],a[i-1]]
+  confirmLeave: leave,
+  roomInfo: () =>
+    show(
+      'roomInfo',
+      '房间 ' + room.code,
+      `
+    <p>WebRTC 直连 · ${room.host ? '你是房主' : '好友对局'}</p>
+    ${game.teams ? '<div class="scores">' + scores(game) + '</div>' : ''}
+    ${game.players
+      .map(
+        (p) =>
+          `<div class="member">${escape(p.name)} ${game.teams ? team(p) : ''}<small>${
+            p.kind === 'human' ? '真人' : p.kind === 'remote' ? 'DeepSeek' : '内置 AI'
+          }</small> 净胜 ${p.net}</div>`
+      )
+      .join('')}
+    <button class="secondary full" data-do="leave">离开房间</button>`
+    ),
+  bot: () => addBot(false),
+  deepBot: () => (config ? addBot(true) : openAI()),
+  remove: (i) => {
+    room.roster.splice(i, 1)
     room.sync()
-  }
+  },
+  swap: (i) => {
+    const a = room.roster
+    ;[a[i - 1], a[i]] = [a[i], a[i - 1]]
+    room.sync()
+  },
 }
 function addBot(remote) {
-  if (!room.host||room.roster.length>=6) return
-  room.roster.push(bot(room.freeAvatar(),remote))
+  if (!room.host || room.roster.length >= 6) return
+  room.roster.push(bot(room.freeAvatar(), remote))
   room.sync()
 }
 
-document.addEventListener('click',async e=>{
-  const button=e.target.closest('button[data-do]')
+document.addEventListener('click', async (e) => {
+  const button = e.target.closest('button[data-do]')
   if (!button || button.disabled) return
-  const action=button.dataset.do
+  const action = button.dataset.do
   try {
-    if (['fold','call','check','raise'].includes(action)) return play(action)
-    await commands[action](Number(button.dataset.index),button)
-  } catch (error) {toast(error.message)}
-})
-document.addEventListener('input',e=>{
-  // A key entered for one provider must not follow an edit to a different origin.
-  if (e.target.id==='url' && config) {
-    try {
-      if (new URL(e.target.value).origin !== new URL(config.url).origin) $('key').value=''
-    } catch { $('key').value='' }
+    if (['fold', 'call', 'check', 'raise'].includes(action)) return play(action)
+    await commands[action](Number(button.dataset.index), button)
+  } catch (error) {
+    toast(error.message)
   }
-  if (e.target.id==='range') setAmount(game,Number(e.target.value))
 })
-document.addEventListener('change',async e=>{
-  if (e.target.id==='source') sourceNote()
-  if (e.target.id==='group') {room.teams=e.target.checked;room.sync()}
-  if (e.target.id==='backup' && e.target.files.length) {
+document.addEventListener('input', (e) => {
+  // A key entered for one provider must not follow an edit to a different origin.
+  if (e.target.id === 'url' && config) {
+    try {
+      if (new URL(e.target.value).origin !== new URL(config.url).origin) $('key').value = ''
+    } catch {
+      $('key').value = ''
+    }
+  }
+  if (e.target.id === 'range') setAmount(game, Number(e.target.value))
+})
+document.addEventListener('change', async (e) => {
+  if (e.target.id === 'source') sourceNote()
+  if (e.target.id === 'group') {
+    room.teams = e.target.checked
+    room.sync()
+  }
+  if (e.target.id === 'backup' && e.target.files.length) {
     try {
       const file = e.target.files[0]
-      if (file.size>65536) throw Error()
-      profile=restore(store.parseImportJSON(await file.text()))
-      save();hide();refresh();toast('学习进度已恢复')
-    } catch { toast('无法导入，请检查备份文件和游戏名称') }
+      if (file.size > 65536) throw Error()
+      profile = restore(store.parseImportJSON(await file.text()))
+      save()
+      hide()
+      refresh()
+      toast('学习进度已恢复')
+    } catch {
+      toast('无法导入，请检查备份文件和游戏名称')
+    }
   }
 })
-dialog.addEventListener('cancel',e=>{e.preventDefault();closePanel()})
-dialog.addEventListener('click',e=>{if(e.target===dialog) closePanel()})
-window.addEventListener('pagehide',()=>{room?.close();stopAI()})
-window.addEventListener('pageshow',e=>{
+dialog.addEventListener('cancel', (e) => {
+  e.preventDefault()
+  closePanel()
+})
+dialog.addEventListener('click', (e) => {
+  if (e.target === dialog) closePanel()
+})
+window.addEventListener('pagehide', () => {
+  room?.close()
+  stopAI()
+})
+window.addEventListener('pageshow', (e) => {
   if (!e.persisted) return
   if (room) leave()
   else updated()
 })
-document.querySelectorAll('[data-icon]').forEach(el=>el.outerHTML=icon(el.dataset.icon,el.dataset.icon==='settings'?21:18))
+document
+  .querySelectorAll('[data-icon]')
+  .forEach((el) => (el.outerHTML = icon(el.dataset.icon, el.dataset.icon === 'settings' ? 21 : 18)))
 begin(!profile.visited)
 if (/^\d{4}$/.test(invite)) commands.friends()
