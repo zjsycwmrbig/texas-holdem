@@ -1,4 +1,4 @@
-# Template AI Development Guide
+# 河牌社开发说明
 
 本指南供接手此模板仓库的 AI Coding Agent 快速查阅。
 
@@ -20,9 +20,9 @@
 - `src/lib/repo-storage.js` 已内置 `exportJSON` / `parseImportJSON`，导入时会自动核对 `repoId` 防止误导入其他游戏的存档。
 - 若需云存档，建议写入玩家自己的 **Private Gist**（文件名：`aigame-save__<owner>__<repo>.json`），避免污染游戏仓库。
 
-## 4. 局域网联机（可选 · 推荐 4 位房间码方案）
-- 仅支持单机时，将 `game.manifest.json -> modes` 改为 `["singleplayer"]` 并可删除 `src/lib/lan-webrtc.js`。
-- 需要局域网联机时，直接复用 `src/lib/lan-webrtc.js`：
-  - **短房间密钥**：默认最多 4 位（默认 4 位数字房间码，如 `4827`，除非作者明确自行更改 `maxCodeLength`）。
-  - **星型房主负责制**：支持配置 `maxPlayers`（2 人或多人；回合制/聚会类建议 ≤ 16 人，高频动作类建议 ≤ 8 人），房主统一校验准入（满员自动返回 `room-full`）、裁决规则并通过 `broadcast()` / `sendTo()` 转发状态。
-  - **自动 P2P + 兜底中继 + 诊断反馈**：采用 Trickle ICE + 国内可达 STUN 实现快速局域网 P2P 直连，AP 隔离网络下自动无感切换中继；内置心跳保活与 RTT 延迟统计。
+## 4. 好友房
+
+- 保持四位数字码、房主校验与每个客端单独裁剪的牌局视图。不要广播原始牌局或底牌。
+- 本仓库的 `src/lib/lan-webrtc.js` 保留模板的信令和直连机制，取消经共享主题转发应用消息。切勿回退到共享频道发送玩家手牌。
+- `npm start` 通过本地信令建立 WebRTC 数据通道，`npm start -- --lan` 可供同一网络的设备连接。静态页面使用模板 MQTT 信令。部署和接口配置见根目录 README。
+- 提交前运行 `npm test`。改动联机逻辑时用分开的浏览器窗口测试加入、出牌、摊牌、换座及离桌。

@@ -30,3 +30,8 @@
 1. Push to `main` (GitHub Actions will run `validate-manifest.yml` and `deploy-pages.yml`).
 2. In GitHub Repository Settings -> **Pages**, set Source to **GitHub Actions**.
 3. Add the GitHub Topic `ai-minigame` to the repository so the platform indexer discovers it automatically.
+
+## River Club
+
+- Use short commit messages starting with `[ai]` for each change.
+- Run `npm test` before committing. Keep private cards off the signaling channel and API keys out of storage, peer messages, URLs and logs.
