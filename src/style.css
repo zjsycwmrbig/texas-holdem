@@ -702,3 +702,31 @@ dialog:has(.walkthrough) {width:min(550px,96vw)}
 .preset-chip {height:27px;padding:0 10px;font-size:12px;background:#2e2847;border-color:#9e84e645;color:#e6ddff}
 .preset-chip:hover {background:#43366a}
 .ratio-hint {font-size:11px;color:#a9a2c4;min-height:14px}
+
+
+/* Cross-network WSS settings & connection resilience UI */
+.advanced-net {margin-top:16px;border-radius:12px;background:#161524;border:1px solid #ffffff16;padding:10px 14px}
+.advanced-net summary {cursor:pointer;font-size:13px;font-weight:600;color:#d6c6ff;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.advanced-net summary::-webkit-details-marker {display:none}
+.advanced-net summary:after {content:'▾';font-size:12px;color:#9c96b8;transition:transform .16s}
+.advanced-net[open] summary:after {transform:rotate(180deg)}
+.advanced-net-body {margin-top:10px;display:grid;gap:8px}
+.advanced-net-body label:not(.toggle) {margin-top:4px}
+.advanced-net-body .note {margin-top:6px}
+.net-status-bar {display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;padding:8px 12px;margin:0 0 12px;border-radius:10px;background:#161524;border:1px solid #ffffff14;font-size:12px;color:#c9c3de}
+.net-pill {display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:700;line-height:1.4;white-space:nowrap}
+.net-pill.p2p {background:#10b98126;color:#6ee7b7;border:1px solid #10b98155}
+.net-pill.relay {background:#38bdf826;color:#7dd3fc;border:1px solid #38bdf855}
+.net-pill.reconnecting {background:#f59e0b26;color:#fcd34d;border:1px solid #f59e0b66;animation:pulse-soft 1.4s infinite}
+.net-pill.idle {background:#ffffff12;color:#b8b3cc;border:1px solid #ffffff20}
+.bar-item.net-pill {padding:2px 9px}
+.bar-item.net-pill:before {display:none}
+.net-meta {color:#a9a2c4;font-size:11px}
+.net-note {width:100%;color:#9e98b8;font-size:11px}
+.seat.offline .plate {opacity:.62;filter:saturate(.5)}
+.action-tag.act-offline {background:#4a3314e6;color:#fcd34d;border-color:#f59e0b80}
+.reconnect-bar {display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;width:100%;padding:8px 12px;border-radius:12px;background:#f59e0b1a;border:1px solid #f59e0b55;color:#fde68a;font-size:13px;font-weight:600}
+@keyframes pulse-soft {50%{opacity:.6}}
+@media (max-width:740px) {
+  .bar-item.net-pill {display:none}
+}

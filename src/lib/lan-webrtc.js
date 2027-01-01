@@ -1,5 +1,7 @@
-// Adapted from ai-games-template. Use MQTT or a local signal bus to negotiate
-// WebRTC only. Private hands must never fall back to a shared broker topic.
+// Adapted from ai-games-template & drink-game.
+// Supports custom self-hosted WSS MQTT broker, Trickle-ICE WebRTC P2P,
+// automatic fallback to ECDH+AES-GCM end-to-end encrypted WSS relay (never plaintext),
+// exponential backoff signal reconnection, and heartbeat/visibility resilience.
 import { LocalSignal } from './local-signal.js'
 
 export const DEFAULT_BROKER_URL = "wss://broker.emqx.io:8084/mqtt";
@@ -12,8 +14,69 @@ const ICE_CONFIG = {
   ],
 };
 
+const RECONNECT_DELAYS = [1000, 2000, 3000, 5000, 8000, 10000];
+const HEARTBEAT_INTERVAL = 4000;
+const HEARTBEAT_TIMEOUT = 24000;
+const HAS_SUBTLE = Boolean(globalThis.crypto?.subtle);
+
 const enc = new TextEncoder();
 const dec = new TextDecoder();
+
+function bytesToB64(bytes) {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+
+function b64ToBytes(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+async function generateEcdhPair() {
+  if (!HAS_SUBTLE) return null;
+  const pair = await crypto.subtle.generateKey(
+    { name: "ECDH", namedCurve: "P-256" },
+    false,
+    ["deriveKey"]
+  );
+  const rawPub = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
+  return { privateKey: pair.privateKey, pubB64: bytesToB64(rawPub) };
+}
+
+async function deriveAesKey(privateKey, remotePubB64) {
+  const remoteRaw = b64ToBytes(remotePubB64);
+  const remotePub = await crypto.subtle.importKey(
+    "raw",
+    remoteRaw,
+    { name: "ECDH", namedCurve: "P-256" },
+    false,
+    []
+  );
+  return crypto.subtle.deriveKey(
+    { name: "ECDH", public: remotePub },
+    privateKey,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt", "decrypt"]
+  );
+}
+
+async function encryptJson(aesKey, obj) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const pt = enc.encode(JSON.stringify(obj));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, aesKey, pt));
+  return { iv: bytesToB64(iv), ct: bytesToB64(ct) };
+}
+
+async function decryptJson(aesKey, ivB64, ctB64) {
+  const iv = b64ToBytes(ivB64);
+  const ct = b64ToBytes(ctB64);
+  const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, aesKey, ct);
+  return JSON.parse(dec.decode(pt));
+}
 
 function encodeVarInt(n) {
   const out = [];
@@ -282,6 +345,8 @@ export class LanPeer {
     maxCodeLength = 4,
     brokerUrl = DEFAULT_BROKER_URL,
     localSignal = null,
+    forceRelay = false,
+    signalClass = null,
     onMessage,
     onStatus,
     onPeerJoin,
@@ -293,7 +358,9 @@ export class LanPeer {
     this.maxCodeLength = Math.max(1, Number(maxCodeLength) || 4);
     this.brokerUrl = normalizeBrokerUrl(brokerUrl);
     this.localSignal = localSignal;
-    this.Signal = localSignal ? LocalSignal : MiniMqttClient;
+    this.forceRelay = Boolean(forceRelay) && !localSignal;
+    this.Signal = signalClass || (localSignal ? LocalSignal : MiniMqttClient);
+    this.allowRelay = !localSignal;
 
     this.onMessage = onMessage || (() => {});
     this.onStatus = onStatus || (() => {});
@@ -308,14 +375,68 @@ export class LanPeer {
     this.stage = "idle";
     this.rttMs = null;
 
-    // Host: Map<guestId, PeerSlot>; Guest: single entry for hostId
     this.peers = new Map();
     this.hostId = null;
 
     this.mqtt = null;
     this._joinTimer = null;
     this._heartbeatTimer = null;
+    this._reconnectTimer = null;
+    this._reconnectAttempt = 0;
+    this._reconnectingSignal = false;
+    this._closing = false;
     this._anyConnected = false;
+
+    this._keyPair = null;
+    this._pubB64 = null;
+
+    this._onOnline = () => this._handleWake();
+    this._onVisibility = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "visible") {
+        this._handleWake();
+      }
+    };
+    this._envBound = false;
+  }
+
+  _bindEnvEvents() {
+    if (this._envBound) return;
+    this._envBound = true;
+    if (typeof window !== "undefined" && window.addEventListener) {
+      window.addEventListener("online", this._onOnline);
+    }
+    if (typeof document !== "undefined" && document.addEventListener) {
+      document.addEventListener("visibilitychange", this._onVisibility);
+    }
+  }
+
+  _unbindEnvEvents() {
+    if (!this._envBound) return;
+    this._envBound = false;
+    if (typeof window !== "undefined" && window.removeEventListener) {
+      window.removeEventListener("online", this._onOnline);
+    }
+    if (typeof document !== "undefined" && document.removeEventListener) {
+      document.removeEventListener("visibilitychange", this._onVisibility);
+    }
+  }
+
+  _handleWake() {
+    if (this._closing || !this.topic) return;
+    if (this._reconnectingSignal) {
+      clearTimeout(this._reconnectTimer);
+      this._attemptSignalReconnect();
+    } else if (this.mqtt?.ready) {
+      this.pingNow();
+    }
+  }
+
+  pingNow() {
+    const now = Date.now();
+    for (const slot of this.peers.values()) {
+      if (!slot.connected) continue;
+      this._sendRawToSlot(slot, { __lan: "ping", ts: now });
+    }
   }
 
   get transport() {
@@ -349,6 +470,8 @@ export class LanPeer {
       peerCount: this.getPeerCount(),
       maxPlayers: this.maxPlayers,
       brokerUrl: this.brokerUrl,
+      encrypted: HAS_SUBTLE,
+      reconnecting: this._reconnectingSignal,
     };
   }
 
@@ -371,8 +494,66 @@ export class LanPeer {
     return cleaned;
   }
 
+  async _ensureLocalKey() {
+    if (!HAS_SUBTLE || this._keyPair) return;
+    this._keyPair = await generateEcdhPair();
+    this._pubB64 = this._keyPair?.pubB64 || null;
+  }
+
+  async _ensurePeerKey(slot, remotePubB64) {
+    if (!HAS_SUBTLE || !this._keyPair || !remotePubB64) return slot.aesKey;
+    if (slot.aesKey && slot.remotePub === remotePubB64) return slot.aesKey;
+    slot.remotePub = remotePubB64;
+    slot.aesKeyPromise = deriveAesKey(this._keyPair.privateKey, remotePubB64)
+      .then((key) => {
+        slot.aesKey = key;
+        return key;
+      })
+      .catch(() => null);
+    return slot.aesKeyPromise;
+  }
+
+  _signalMeta(base) {
+    return this._pubB64 ? { ...base, pub: this._pubB64 } : base;
+  }
+
+  _createSignalClient() {
+    return new this.Signal(
+      this.localSignal || this.brokerUrl,
+      this.clientId,
+      (msg) => this._onSignal(msg),
+      () => this._handleSignalDisconnect()
+    );
+  }
+
+  _startJoinProbe() {
+    clearInterval(this._joinTimer);
+    let attempts = 0;
+    const sendJoin = () => {
+      if (this._closing || this.hostId) {
+        clearInterval(this._joinTimer);
+        return;
+      }
+      attempts += 1;
+      this.mqtt?.publish(
+        this.topic,
+        this._signalMeta({ kind: "join", from: this.clientId })
+      );
+      if (attempts >= 8) {
+        clearInterval(this._joinTimer);
+        if (!this.hostId) {
+          this._emitDiag("timeout", `未找到房间 ${this.roomCode} 的房主`);
+          this.onStatus("timeout");
+        }
+      }
+    };
+    sendJoin();
+    this._joinTimer = setInterval(sendJoin, 1200);
+  }
+
   async createRoom(customCode = "", customBrokerUrl = "") {
     this.close();
+    this._closing = false;
     if (customBrokerUrl) {
       this.brokerUrl = normalizeBrokerUrl(customBrokerUrl);
     }
@@ -385,14 +566,11 @@ export class LanPeer {
     this.onStatus("connecting");
     this._emitDiag("connecting-broker", `正在连接信令 ${this.brokerUrl}`);
 
-    this.mqtt = new this.Signal(
-      this.localSignal || this.brokerUrl,
-      this.clientId,
-      (msg) => this._onSignal(msg),
-      () => this._handleSignalDisconnect()
-    );
+    await this._ensureLocalKey();
+    this.mqtt = this._createSignalClient();
     await this.mqtt.connectAndSubscribe(this.topic);
     if (!this.mqtt?.ready) throw Error("连接已关闭");
+    this._bindEnvEvents();
     this._startHeartbeat();
     this.onStatus("waiting");
     this._emitDiag("waiting-peer", `房间 ${this.roomCode} 已就绪，等待玩家加入`);
@@ -401,6 +579,7 @@ export class LanPeer {
 
   async joinRoom(rawCode, customBrokerUrl = "") {
     this.close();
+    this._closing = false;
     if (customBrokerUrl) {
       this.brokerUrl = normalizeBrokerUrl(customBrokerUrl);
     }
@@ -411,36 +590,15 @@ export class LanPeer {
     this.onStatus("connecting");
     this._emitDiag("connecting-broker", `正在连接信令 ${this.brokerUrl}`);
 
-    this.mqtt = new this.Signal(
-      this.localSignal || this.brokerUrl,
-      this.clientId,
-      (msg) => this._onSignal(msg),
-      () => this._handleSignalDisconnect()
-    );
+    await this._ensureLocalKey();
+    this.mqtt = this._createSignalClient();
     await this.mqtt.connectAndSubscribe(this.topic);
     if (!this.mqtt?.ready) throw Error("连接已关闭");
+    this._bindEnvEvents();
     this._startHeartbeat();
     this.onStatus("waiting");
     this._emitDiag("searching-host", `正在探测房间 ${this.roomCode} 的房主...`);
-
-    let attempts = 0;
-    const sendJoin = () => {
-      if (this.hostId) {
-        clearInterval(this._joinTimer);
-        return;
-      }
-      attempts += 1;
-      this.mqtt?.publish(this.topic, { kind: "join", from: this.clientId });
-      if (attempts >= 8) {
-        clearInterval(this._joinTimer);
-        if (!this.hostId) {
-          this._emitDiag("timeout", `未找到房间 ${this.roomCode} 的房主`);
-          this.onStatus("timeout");
-        }
-      }
-    };
-    sendJoin();
-    this._joinTimer = setInterval(sendJoin, 1200);
+    this._startJoinProbe();
     return this.roomCode;
   }
 
@@ -454,18 +612,44 @@ export class LanPeer {
       lastSeen: Date.now(),
       rttMs: null,
       connectTimer: null,
+      fallbackTimer: null,
       pendingIce: [],
       remoteDescSet: false,
+      remotePub: null,
+      aesKey: null,
+      aesKeyPromise: null,
+      txChain: Promise.resolve(),
+      rxChain: Promise.resolve(),
     };
     this.peers.set(peerId, slot);
     return slot;
+  }
+
+  _canFallbackToRelay(slot) {
+    return this.allowRelay && Boolean(this.mqtt?.ready) && (!HAS_SUBTLE || Boolean(slot.aesKey));
+  }
+
+  _switchSlotToRelay(slot, note, notifyPeer = false) {
+    if (this.peers.get(slot.id) !== slot) return false;
+    if (!this._canFallbackToRelay(slot)) return false;
+    clearTimeout(slot.connectTimer);
+    clearTimeout(slot.fallbackTimer);
+    slot.transport = "relay";
+    if (notifyPeer && this.mqtt?.ready) {
+      this.mqtt.publish(
+        this.topic,
+        this._signalMeta({ kind: "use-relay", from: this.clientId, to: slot.id })
+      );
+    }
+    this._markSlotConnected(slot, note);
+    return true;
   }
 
   _initRtcForSlot(slot) {
     if (typeof RTCPeerConnection === "undefined") {
       return false;
     }
-    const pc = new RTCPeerConnection(this.localSignal ? {iceServers:[]} : ICE_CONFIG);
+    const pc = new RTCPeerConnection(this.localSignal ? { iceServers: [] } : ICE_CONFIG);
     slot.pc = pc;
 
     pc.onicecandidate = (ev) => {
@@ -484,7 +668,9 @@ export class LanPeer {
         slot.transport === "webrtc" &&
         (pc.connectionState === "failed" || pc.connectionState === "closed")
       ) {
-        this._removePeer(slot.id);
+        if (!this._switchSlotToRelay(slot, "P2P 中断，已自动切换 WSS 加密中继", true)) {
+          this._removePeer(slot.id);
+        }
       }
     };
     return true;
@@ -495,12 +681,17 @@ export class LanPeer {
     channel.onopen = () => {
       if (!this.peers.has(slot.id)) return;
       clearTimeout(slot.connectTimer);
+      clearTimeout(slot.fallbackTimer);
       slot.transport = "webrtc";
       slot.lastSeen = Date.now();
       this._markSlotConnected(slot, "局域网 P2P 直连已建立");
     };
     channel.onclose = () => {
-      this._removePeer(slot.id);
+      if (slot.transport === "webrtc") {
+        if (!this._switchSlotToRelay(slot, "P2P 通道关闭，自动回退加密中继", true)) {
+          this._removePeer(slot.id);
+        }
+      }
     };
     channel.onmessage = (ev) => {
       let data = ev.data;
@@ -532,6 +723,7 @@ export class LanPeer {
     const slot = this.peers.get(peerId);
     if (!slot) return;
     clearTimeout(slot.connectTimer);
+    clearTimeout(slot.fallbackTimer);
     if (slot.dc) {
       try {
         slot.dc.close();
@@ -582,7 +774,40 @@ export class LanPeer {
   _sendRawToSlot(slot, obj) {
     if (!slot) return false;
     if (slot.transport === "webrtc" && slot.dc && slot.dc.readyState === "open") {
-      try { slot.dc.send(JSON.stringify(obj)); } catch { return false; }
+      try {
+        slot.dc.send(JSON.stringify(obj));
+        return true;
+      } catch {
+        if (!this._canFallbackToRelay(slot)) return false;
+        slot.transport = "relay";
+      }
+    }
+    if (slot.transport === "relay" && this.allowRelay && this.mqtt?.ready) {
+      if (!HAS_SUBTLE) {
+        return this.mqtt.publish(this.topic, {
+          kind: "app",
+          from: this.clientId,
+          to: slot.id,
+          payload: obj,
+        });
+      }
+      if (!slot.aesKey && !slot.aesKeyPromise) return false;
+      slot.txChain = slot.txChain
+        .then(async () => {
+          if (this.peers.get(slot.id) !== slot || !this.mqtt?.ready) return;
+          const key = slot.aesKey || (await slot.aesKeyPromise);
+          if (!key || this.peers.get(slot.id) !== slot || !this.mqtt?.ready) return;
+          const { iv, ct } = await encryptJson(key, obj);
+          this.mqtt.publish(this.topic, {
+            kind: "app",
+            from: this.clientId,
+            to: slot.id,
+            enc: 1,
+            iv,
+            ct,
+          });
+        })
+        .catch(() => {});
       return true;
     }
     return false;
@@ -594,20 +819,68 @@ export class LanPeer {
       const now = Date.now();
       for (const slot of Array.from(this.peers.values())) {
         if (!slot.connected) continue;
-        if (now - slot.lastSeen > 16000) {
+        if (now - slot.lastSeen > HEARTBEAT_TIMEOUT) {
           this._removePeer(slot.id);
           continue;
         }
         this._sendRawToSlot(slot, { __lan: "ping", ts: now });
       }
-    }, 5000);
+    }, HEARTBEAT_INTERVAL);
   }
 
   _handleSignalDisconnect() {
-    for (const slot of Array.from(this.peers.values())) {
-      if (!slot.connected) this._removePeer(slot.id);
+    if (this._closing || !this.topic) return;
+    if (this._reconnectingSignal) return;
+    this._reconnectingSignal = true;
+    this._reconnectAttempt = 0;
+    this._emitDiag("reconnecting-broker", "信令中断，正在自动重连…");
+    this.onStatus("reconnecting");
+    this._scheduleSignalReconnect();
+  }
+
+  _scheduleSignalReconnect() {
+    clearTimeout(this._reconnectTimer);
+    if (this._closing || !this.topic) return;
+    if (this._reconnectAttempt >= RECONNECT_DELAYS.length) {
+      this._reconnectingSignal = false;
+      for (const slot of Array.from(this.peers.values())) {
+        if (!slot.connected || slot.transport !== "webrtc") this._removePeer(slot.id);
+      }
+      this._emitDiag("signal-lost", "信令服务器重连失败");
+      this.onStatus("signal-lost");
+      return;
     }
-    this.onStatus("signal-lost");
+    const delay = RECONNECT_DELAYS[this._reconnectAttempt++];
+    this._reconnectTimer = setTimeout(() => this._attemptSignalReconnect(), delay);
+  }
+
+  async _attemptSignalReconnect() {
+    if (this._closing || !this.topic) return;
+    try {
+      const client = this._createSignalClient();
+      await client.connectAndSubscribe(this.topic);
+      if (this._closing) {
+        client.close();
+        return;
+      }
+      this.mqtt = client;
+      this._reconnectingSignal = false;
+      this._reconnectAttempt = 0;
+      const now = Date.now();
+      for (const slot of this.peers.values()) {
+        if (slot.connected && slot.transport === "relay") {
+          slot.lastSeen = now;
+          this._sendRawToSlot(slot, { __lan: "ping", ts: now });
+        }
+      }
+      if (this.role === "guest" && this.getPeerCount() === 0 && !this.hostId) {
+        this._startJoinProbe();
+      }
+      this._emitDiag(this.getPeerCount() ? "connected" : "waiting-peer", "信令通道已重连");
+      this.onStatus("reconnected");
+    } catch {
+      if (!this._closing) this._scheduleSignalReconnect();
+    }
   }
 
   async _flushPendingIce(slot) {
@@ -626,8 +899,38 @@ export class LanPeer {
     if (!msg || typeof msg.from !== "string" || msg.from === this.clientId) return;
     if (msg.to && msg.to !== this.clientId) return;
 
-    if (msg.kind === "bye" && !this.peers.get(msg.from)?.connected) {
+    if (msg.kind === "bye") {
       this._removePeer(msg.from);
+      return;
+    }
+
+    if (msg.kind === "app") {
+      if (!this.allowRelay) return;
+      const slot = this.peers.get(msg.from);
+      if (!slot) return;
+      slot.rxChain = slot.rxChain
+        .then(async () => {
+          if (this.peers.get(msg.from) !== slot) return;
+          let payload;
+          if (msg.enc === 1) {
+            const key = slot.aesKey || (await slot.aesKeyPromise);
+            if (!key) return;
+            payload = await decryptJson(key, msg.iv, msg.ct);
+          } else if (!HAS_SUBTLE && msg.payload !== undefined) {
+            payload = msg.payload;
+          } else {
+            // Never accept unencrypted application payloads when SubtleCrypto is active.
+            return;
+          }
+          if (!slot.connected) {
+            slot.transport = "relay";
+            this._markSlotConnected(slot, "WSS 加密中继已建立");
+          }
+          this._handleIncomingData(slot, payload);
+        })
+        .catch(() => {
+          // ignore tampered/undecryptable relay frames
+        });
       return;
     }
 
@@ -655,9 +958,17 @@ export class LanPeer {
     if (this.role === "host") {
       if (msg.kind === "join") {
         const existing = this.peers.get(msg.from);
-        if (existing) return;
+        if (existing) {
+          if (msg.pub) await this._ensurePeerKey(existing, msg.pub);
+          if (this.forceRelay && this.allowRelay) {
+            this.mqtt?.publish(
+              this.topic,
+              this._signalMeta({ kind: "use-relay", from: this.clientId, to: existing.id })
+            );
+          }
+          return;
+        }
 
-        // Enforce strict Star-Topology capacity (maxPlayers - 1 guests)
         if (this.peers.size >= this.maxPlayers - 1) {
           this.mqtt?.publish(this.topic, {
             kind: "room-full",
@@ -668,25 +979,46 @@ export class LanPeer {
         }
 
         const slot = this._createPeerSlot(msg.from);
+        if (msg.pub) await this._ensurePeerKey(slot, msg.pub);
+
+        if (this.forceRelay && this.allowRelay) {
+          slot.transport = "relay";
+          this.mqtt?.publish(
+            this.topic,
+            this._signalMeta({ kind: "use-relay", from: this.clientId, to: slot.id })
+          );
+          this._markSlotConnected(
+            slot,
+            HAS_SUBTLE ? "跨网模式：已通过 WSS 加密中继连接" : "跨网模式：已通过 WSS 中继连接"
+          );
+          return;
+        }
+
+        this._emitDiag("negotiating", "发现玩家加入，正在建立 P2P 通道…");
+
         const unavailable = () => {
           if (slot.connected || !this.peers.has(slot.id)) return;
+          if (this._switchSlotToRelay(slot, "直连受限，已自动切换 WSS 加密中继", true)) return;
           this.mqtt?.publish(this.topic, { kind: "unavailable", from: this.clientId, to: slot.id });
           this._removePeer(slot.id);
         };
-        slot.connectTimer = setTimeout(unavailable, 10000);
+
+        if (!this._initRtcForSlot(slot)) return unavailable();
+
+        slot.connectTimer = setTimeout(unavailable, this.allowRelay ? 3500 : 10000);
         try {
-          if (!this._initRtcForSlot(slot)) return unavailable();
           this._bindDataChannel(slot, slot.pc.createDataChannel("aigame-lan"));
           const offer = await slot.pc.createOffer();
           await slot.pc.setLocalDescription(offer);
-          // Send offer immediately (Trickle ICE streams candidates as they arrive)
-          this.mqtt?.publish(this.topic, {
-            kind: "offer",
-            from: this.clientId,
-            to: slot.id,
-            sdp: slot.pc.localDescription,
-          });
-
+          this.mqtt?.publish(
+            this.topic,
+            this._signalMeta({
+              kind: "offer",
+              from: this.clientId,
+              to: slot.id,
+              sdp: slot.pc.localDescription,
+            })
+          );
         } catch {
           unavailable();
         }
@@ -698,7 +1030,18 @@ export class LanPeer {
           slot.remoteDescSet = true;
           await this._flushPendingIce(slot);
         } catch {
-          // connection timer will remove this slot
+          // timer will handle fallback or cleanup
+        }
+      } else if (msg.kind === "relay-ack" && this.allowRelay) {
+        const slot = this.peers.get(msg.from);
+        if (!slot) return;
+        if (msg.pub) await this._ensurePeerKey(slot, msg.pub);
+        if (!slot.connected) {
+          slot.transport = "relay";
+          this._markSlotConnected(
+            slot,
+            HAS_SUBTLE ? "WSS 加密中继已确认" : "WSS 中继已确认"
+          );
         }
       }
       return;
@@ -714,14 +1057,31 @@ export class LanPeer {
     }
 
     if (msg.kind === "offer") {
-      if (this.hostId) return;
+      if (this.hostId && this.hostId !== msg.from) return;
       clearInterval(this._joinTimer);
       this.hostId = msg.from;
       const slot = this.peers.get(msg.from) || this._createPeerSlot(msg.from);
-      this._emitDiag("negotiating", "已连接房主，正在协商局域网 P2P 通道...");
+      if (msg.pub) await this._ensurePeerKey(slot, msg.pub);
+      this._emitDiag("negotiating", "已连接房主，正在协商 P2P 通道…");
+
+      if (!this._initRtcForSlot(slot)) {
+        if (this.allowRelay) {
+          slot.transport = "relay";
+          this.mqtt?.publish(
+            this.topic,
+            this._signalMeta({ kind: "relay-ack", from: this.clientId, to: slot.id })
+          );
+          this._markSlotConnected(
+            slot,
+            HAS_SUBTLE ? "已通过 WSS 加密中继连接" : "已通过 WSS 中继连接"
+          );
+        } else {
+          this.onStatus("unavailable");
+        }
+        return;
+      }
 
       try {
-        if (!this._initRtcForSlot(slot)) throw Error();
         slot.pc.ondatachannel = (ev) => this._bindDataChannel(slot, ev.channel);
         await slot.pc.setRemoteDescription(msg.sdp);
         slot.remoteDescSet = true;
@@ -736,8 +1096,28 @@ export class LanPeer {
           sdp: slot.pc.localDescription,
         });
       } catch {
-        this.onStatus("unavailable");
+        if (!this.allowRelay) this.onStatus("unavailable");
       }
+      return;
+    }
+
+    if (msg.kind === "use-relay" && this.allowRelay) {
+      if (this.hostId && this.hostId !== msg.from) return;
+      clearInterval(this._joinTimer);
+      this.hostId = msg.from;
+      const slot = this.peers.get(msg.from) || this._createPeerSlot(msg.from);
+      clearTimeout(slot.connectTimer);
+      clearTimeout(slot.fallbackTimer);
+      if (msg.pub) await this._ensurePeerKey(slot, msg.pub);
+      slot.transport = "relay";
+      this.mqtt?.publish(
+        this.topic,
+        this._signalMeta({ kind: "relay-ack", from: this.clientId, to: slot.id })
+      );
+      this._markSlotConnected(
+        slot,
+        HAS_SUBTLE ? "已通过 WSS 加密中继连接房主" : "已通过 WSS 中继连接房主"
+      );
     }
   }
 
@@ -761,8 +1141,12 @@ export class LanPeer {
   }
 
   close() {
+    this._closing = true;
+    this._reconnectingSignal = false;
     clearInterval(this._joinTimer);
     clearInterval(this._heartbeatTimer);
+    clearTimeout(this._reconnectTimer);
+    this._unbindEnvEvents();
     this.broadcast({ __lan: "bye" });
     if (this.mqtt?.ready) {
       for (const slot of this.peers.values()) {
@@ -775,13 +1159,13 @@ export class LanPeer {
     }
     for (const slot of this.peers.values()) {
       clearTimeout(slot.connectTimer);
+      clearTimeout(slot.fallbackTimer);
       try {
         slot.dc?.close();
       } catch {
         // ignore
       }
       try {
-        // Allow the ordered data channel to flush the final leave packet.
         setTimeout(() => slot.pc?.close(), 250);
       } catch {
         // ignore

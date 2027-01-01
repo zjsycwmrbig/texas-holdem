@@ -68,6 +68,16 @@ function roleBadges(g, i) {
 }
 
 const phases = ['翻牌前', '翻牌圈', '转牌圈', '河牌圈']
+function netBadge(room) {
+  if (!room) return ''
+  const diag = room.diag || {}
+  if (room.reconnecting || diag.reconnecting) return '<span class="bar-item net-pill reconnecting">重连中…</span>'
+  const t = diag.transport
+  const rtt = diag.rttMs ? ` ${diag.rttMs}ms` : ''
+  if (t === 'webrtc') return `<span class="bar-item net-pill p2p">P2P${rtt}</span>`
+  if (t === 'relay') return `<span class="bar-item net-pill relay">WSS 中继${rtt}</span>`
+  return ''
+}
 function topBar(g, room) {
   const mixed = g.players.some((p) => p.kind === 'remote')
   const title = room ? '房间 ' + room.code : mixed ? 'DeepSeek 对战' : g.lesson ? 'AI 翻牌练习' : 'AI 练习桌'
@@ -78,6 +88,7 @@ function topBar(g, room) {
   )}</button>
     <span class="bar-item">${icon('chip', 16)} 盲注 ${num(roundChips(g.bb / 2))} / ${num(g.bb)}</span>
     ${bText ? `<span class="bar-item breaker-pill">${bText}</span>` : ''}
+    ${netBadge(room)}
     ${
       g.lesson
         ? `<button class="demo-entry" data-do="guide" data-index="0">${icon('play', 14)}动画带练</button>`
@@ -99,11 +110,25 @@ function layout(g, me) {
     .map((p, i) => {
       const n = (i - me + g.players.length) % g.players.length
       const active = i === g.actor
-      const status = p.kind === 'human' ? '' : p.kind === 'remote' ? 'DS' : 'AI'
+      const status = p.autoPilot
+        ? 'AI 托管'
+        : p.kind === 'human'
+        ? ''
+        : p.kind === 'remote'
+        ? 'DS'
+        : 'AI'
       const winner = g.result?.pots.some((pot) => !pot.refund && pot.winners.includes(i))
       const shown = n && g.result?.showdown && !p.folded
       const cards = n && !shown ? ['?', '?'] : p.hole
-      const roleLabel = p.kind === 'human' ? '真人' : p.kind === 'remote' ? 'DeepSeek' : '内置 AI · ' + p.style
+      const roleLabel = p.autoPilot
+        ? '离线 · AI 托管'
+        : p.kind === 'human'
+        ? p.online === false
+          ? '真人（重连中）'
+          : '真人'
+        : p.kind === 'remote'
+        ? 'DeepSeek'
+        : '内置 AI · ' + p.style
       const title = `${escape(p.name)}（${roleLabel}）`
       const last = p.last
       const trig = triggerBySeat.get(i)
@@ -111,7 +136,13 @@ function layout(g, me) {
       // Action / status badge sits on the player plate (never repeats 小盲 / 大盲).
       let actionText = ''
       let actionCls = ''
-      if (trig) {
+      if (p.autoPilot) {
+        actionText = 'AI 托管'
+        actionCls = 'act-offline'
+      } else if (p.online === false && n) {
+        actionText = '重连中…'
+        actionCls = 'act-offline'
+      } else if (trig) {
         actionText = trig.type === 'loss' ? '止损熔断' : '止盈熔断'
         actionCls = trig.type === 'loss' ? 'act-breaker-loss' : 'act-breaker-win'
       } else if (g.result) {
@@ -152,7 +183,7 @@ function layout(g, me) {
 
       return `<div class="seat pos${n}${n ? '' : ' hero'} ${active ? 'current' : ''} ${
         p.folded ? 'folded' : ''
-      } ${winner ? 'winner' : ''} ${trig ? 'triggered' : ''}" title="${title}">
+      } ${p.online === false ? 'offline' : ''} ${winner ? 'winner' : ''} ${trig ? 'triggered' : ''}" title="${title}">
       <div class="pocket${shown ? ' shown' : ''}">${cards.map((c) => card(c)).join('')}</div>
       <div class="plate">
         <div class="portrait">${pixelAvatar(p.name)}</div>
@@ -212,7 +243,16 @@ function results(g, me) {
     </div>`
 }
 
-function controls(g, seat, guest) {
+function controls(g, seat, room) {
+  const guest = !!(room && !room.host)
+  if (guest && room.reconnecting) {
+    return `<div class="reconnect-bar">
+      <span class="pulse"></span>
+      <span>与房主连接中断，正在自动重连…</span>
+      <button class="secondary" data-do="retryRoom">立即重连</button>
+      <button class="plain" data-do="leave">离开房间</button>
+    </div>`
+  }
   const me = g.players[seat]
   if (g.result) {
     const delta = roundChips((g.result.payouts[seat] || 0) - me.paid)
@@ -452,7 +492,7 @@ export function paint(g, seat, room, tips, tab, records = []) {
   $('seats').innerHTML = layout(g, seat)
   const body = board(g)
   if ($('center').innerHTML !== body) $('center').innerHTML = body
-  $('actions').innerHTML = controls(g, seat, room && !room.host)
+  $('actions').innerHTML = controls(g, seat, room)
   if (g.actor === seat) setAmount(g, legal(g).min)
   $('coach').innerHTML = coach(g, seat, tips)
   const tabDefs = [

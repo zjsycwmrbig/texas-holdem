@@ -137,7 +137,7 @@ export function deal(
   // Only the introductory example has a fixed hand and flop. Everything else is shuffled.
   const example = ['As', 'Qs', 'Qh', '8s', '4c']
   if (lesson) cards.splice(0, cards.length, ...cards.filter((c) => !example.includes(c)))
-  const players = roster.map(({ id, name, kind, avatar, style, team, stack, net }, i) => {
+  const players = roster.map(({ id, name, kind, avatar, style, team, stack, net, online, autoPilot }, i) => {
     const hasStack = typeof stack === 'number' && Number.isFinite(stack)
     const resolvedStack =
       normBreaker.mode === 'zero'
@@ -154,6 +154,8 @@ export function deal(
       avatar,
       style,
       team,
+      online: online !== false,
+      autoPilot: !!autoPilot,
       stack: resolvedStack,
       net: roundChips(net || 0),
       hole: lesson && !i ? example.slice(0, 2) : cards.splice(0, 2),

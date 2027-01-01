@@ -27,15 +27,6 @@ export const inputName = (name, template = 'normal') =>
   </label>
   <label>随机名字模板<select id="nameTemplate">${options(TEMPLATE_OPTIONS, template)}</select></label>`
 
-function quickChips(targetId, values) {
-  return `<div class="quick-picks">${values
-    .map(
-      (v) =>
-        `<button type="button" class="chip-pick" data-do="fillNum" data-target="${targetId}" data-val="${v}">${v}</button>`
-    )
-    .join('')}</div>`
-}
-
 function quickPct(targetId, entries) {
   return entries
     .map(
@@ -129,20 +120,9 @@ export function setup({
   <div class="fields">
     <label>初始筹码（可小数/负数）
       <input id="buyIn" type="number" step="any" value="${buyIn}" placeholder="如 2000、10.5、0">
-      ${quickChips('buyIn', [0, 10, 100, 2000])}
     </label>
     <label>大盲注（小盲为一半）
       <input id="blind" type="number" step="any" min="0.02" value="${bb}" placeholder="如 0.2、1、20">
-      <div class="quick-picks">${[0.2, 1, 2, 20]
-        .map(
-          (v) =>
-            `<button type="button" class="chip-pick" data-do="fillNum" data-target="blind" data-val="${v}">${v}</button>`
-        )
-        .join('')}${quickPct('blind', [
-    [0.5, '0.5%'],
-    [1, '1%'],
-    [2, '2%'],
-  ])}</div>
     </label>
   </div>
   ${breakerFields(breaker)}
@@ -197,18 +177,62 @@ export function settingsPage(profile) {
     <div class="dialog-actions"><button class="secondary" data-do="export">导出备份</button><button class="secondary" data-do="import">导入</button><button class="primary" data-do="savePrefs">保存设置</button></div>`
 }
 
-export function friendsPage(name, code, local, template = 'normal') {
-  return `<p>和朋友开一桌，支持 2–6 人各自对战，或组成红蓝两队。房主可以添加 AI 补位。</p>
+export function netStatusHtml(room) {
+  const diag = room?.diag || {}
+  const reconnecting = !!(room?.reconnecting || diag.reconnecting)
+  const transport = diag.transport || 'none'
+  const pillCls = reconnecting ? 'reconnecting' : transport === 'webrtc' ? 'p2p' : transport === 'relay' ? 'relay' : 'idle'
+  const pillText = reconnecting
+    ? '重连中…'
+    : transport === 'webrtc'
+    ? 'P2P 直连'
+    : transport === 'relay'
+    ? diag.encrypted === false
+      ? 'WSS 中继'
+      : 'WSS 加密中继'
+    : room?.host
+    ? '等待加入'
+    : '连接中…'
+  const rtt = diag.rttMs ? ` · ${diag.rttMs}ms` : ''
+  let hostLabel = ''
+  if (room?.brokerUrl) {
+    try {
+      hostLabel = ` · ${new URL(diag.brokerUrl || room.brokerUrl).host}`
+    } catch {
+      hostLabel = ''
+    }
+  }
+  const note = diag.note ? `<small class="net-note">${escape(diag.note)}</small>` : ''
+  return `<span class="net-pill ${pillCls}">${pillText}${rtt}</span><span class="net-meta">${escape(hostLabel.replace(/^ · /, ''))}</span>${note}`
+}
+
+export function friendsPage(name, code, local, template = 'normal', netConfig = { customWss: '', forceRelay: false }) {
+  const hasCustom = !!(netConfig?.customWss || netConfig?.forceRelay)
+  return `<p>和朋友开一桌，支持 2–6 人各自对战，或组成红蓝两队。房主可以添加 AI 补位，支持异地跨网联机。</p>
     ${inputName(name, template)}
     <button class="primary full" data-do="host">${icon('users')}创建房间</button>
     <div class="divider">或输入房间码</div>
     <div class="join"><input id="code" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="4 位数字" aria-label="房间码" value="${escape(
       code
     )}"><button class="secondary" data-do="join">加入房间</button></div>
+    <details class="advanced-net"${hasCustom ? ' open' : ''}>
+      <summary>高级跨网设置（自建 WSS 主机 · 支持异地联机）</summary>
+      <div class="advanced-net-body">
+        <label>自定义 WSS 信令主机
+          <input id="customWss" type="text" autocomplete="off" spellcheck="false" value="${escape(
+            netConfig?.customWss || ''
+          )}" placeholder="留空用默认公有 WSS；或填 wss://你的主机:8084/mqtt">
+        </label>
+        <label class="toggle"><input type="checkbox" id="forceRelay" ${
+          netConfig?.forceRelay ? 'checked' : ''
+        }>异地/跨网秒连（跳过局域网 P2P 探测，直走 WSS 加密中继）</label>
+        <p class="note">支持异地跨网联机：默认 P2P 优先，3.5 秒连不上自动无感切换端到端加密（ECDH + AES-256-GCM）WSS 中继。邀请链接自动携带房间码与自建 WSS 配置；HTTPS 页面下自建站需使用 wss://。</p>
+      </div>
+    </details>
     <p class="note">${
       local
-        ? '请在同一 Wi-Fi 下打开房主的局域网地址。跨设备开桌请用 npm start -- --lan 启动。'
-        : '通过公共信令服务建立 WebRTC 直连。请在可直连的网络内游玩。'
+        ? '当前为本机预览模式：留空自建 WSS 时走本机局域网信令；填写自建 WSS 或勾选跨网秒连则直连公网/自建服务器。'
+        : '默认使用公共 WSS 信令并自动建立 P2P 直连或加密中继。'
     }只与信任的人分享房间码，房主负责发牌和结算。</p>`
 }
 
@@ -219,6 +243,7 @@ export function lobby(room, connected, rules = { buyIn: 2000, bb: 20, breaker: {
     'copy',
     16
   )}复制邀请</button></div>
+    <div id="lobbyNetStatus" class="net-status-bar">${netStatusHtml(room)}</div>
     <div class="learn-top">已入座 ${roster.length} / 6
       ${
         host
@@ -231,9 +256,11 @@ export function lobby(room, connected, rules = { buyIn: 2000, bb: 20, breaker: {
       }</div>
     <div class="members">${roster
       .map(
-        (p, i) => `<div class="member">${pixelAvatar(p.name)}${escape(p.name)}
+        (p, i) => `<div class="member">${pixelAvatar(p.name)}<span class="member-name">${escape(p.name)}${
+          p.id === room.id ? meTag(true) : ''
+        }</span>
       <small>${
-        !i ? '房主' : p.kind === 'human' ? '真人' : p.kind === 'remote' ? 'DeepSeek' : '内置 AI'
+        !i ? '房主' : p.kind === 'human' ? (p.online === false ? '重连中' : '真人') : p.kind === 'remote' ? 'DeepSeek' : '内置 AI'
       }</small>
       ${teams ? team({ team: i % 2 }) : ''}
       ${

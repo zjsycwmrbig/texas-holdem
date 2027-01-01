@@ -2,10 +2,11 @@ import { RepoStorage, resolveRepoId } from './lib/repo-storage.js'
 import { deal, act, nextHand, roundChips, normalizeBreaker, toCents } from './poker.js'
 import { localMove, remoteMove, settings, styles } from './ai.js'
 import { Room, nickname, turn } from './room.js'
+import { normalizeBrokerUrl } from './lib/lan-webrtc.js'
 import { icon } from './art.js'
 import { pixelAvatar } from './pixel.js'
 import { $, paint, preset, setAmount, escape, scores, team, coach, meTag } from './table.js'
-import { head, setup, aiForm, friendsPage, lobby, summary, settingsPage, historyDetail } from './dialogs.js'
+import { head, setup, aiForm, friendsPage, lobby, summary, settingsPage, historyDetail, netStatusHtml } from './dialogs.js'
 import { lessons, lessonPage, rankPage } from './learn.js'
 import { guidePage, pickCard } from './guide.js'
 import { pickRandomName, pickUniqueNames, validTemplate } from './names.js'
@@ -14,9 +15,15 @@ import { buildRecord, sanitizeHistory, appendHistory } from './history.js'
 const repoId = await resolveRepoId()
 const store = new RepoStorage(repoId)
 const localSignal = document.querySelector('meta[name="local-signal"]')?.content
-let invite = new URL(location.href).searchParams.get('room') || ''
+const params = new URL(location.href).searchParams
+let invite = params.get('room') || ''
+const inviteWss = (params.get('wss') || '').trim()
+const inviteRelay = params.get('relay') === '1'
+const makeUid = () =>
+  globalThis.crypto?.randomUUID?.() || 'u_' + Math.random().toString(36).slice(2, 12) + Date.now().toString(36)
 const dialog = $('dialog')
 let profile = {
+  uid: makeUid(),
   name: '玩家',
   nameTemplate: 'normal',
   pace: 850,
@@ -24,6 +31,7 @@ let profile = {
   progress: [],
   visited: false,
 }
+let netConfig = { customWss: '', forceRelay: false }
 let options = {
   size: 5,
   style: '多种风格',
@@ -36,6 +44,7 @@ let options = {
 }
 let matchHistory = []
 let game, practiceGame, room, config, previous, aiTimer, aiRequest, testRequest, messageTimer
+let pendingTimers = []
 let seat = 0,
   tab = 0,
   panel = '',
@@ -53,6 +62,7 @@ function restore(data) {
   if (!data || !Array.isArray(data.progress) || ![300, 850, 1600].includes(data.pace))
     throw Error('备份格式不正确')
   return {
+    uid: typeof data.uid === 'string' && data.uid.trim() ? data.uid.trim().slice(0, 40) : makeUid(),
     name: nickname(data.name) || '玩家',
     nameTemplate: validTemplate(data.nameTemplate),
     pace: data.pace,
@@ -66,6 +76,33 @@ try {
   options.nameTemplate = profile.nameTemplate
 } catch {
   /* First visit or storage unavailable. */
+}
+try {
+  const savedNet = store.load('netConfig')
+  if (savedNet && typeof savedNet === 'object') {
+    netConfig = {
+      customWss: typeof savedNet.customWss === 'string' ? savedNet.customWss : '',
+      forceRelay: !!savedNet.forceRelay,
+    }
+  }
+} catch {
+  /* Storage unavailable. */
+}
+function saveNetConfig() {
+  try {
+    store.save(netConfig, 'netConfig')
+  } catch {
+    /* Storage unavailable. */
+  }
+}
+if (inviteWss || inviteRelay) {
+  if (inviteWss) netConfig.customWss = inviteWss
+  if (inviteRelay) netConfig.forceRelay = true
+  saveNetConfig()
+}
+function clearPendingTimers() {
+  for (const t of pendingTimers) clearTimeout(t)
+  pendingTimers = []
 }
 try {
   matchHistory = sanitizeHistory(store.load('history'))
@@ -217,19 +254,32 @@ function play(type) {
     updated()
     return
   }
-  if (!room.submit(move)) return toast('连接中断，请重新加入')
+  if (!room.submit(move)) {
+    room.retryNow?.()
+    return toast('连接中断，正在自动重连…')
+  }
+  clearPendingTimers()
   pending = true
   $('actions')
     .querySelectorAll('button')
     .forEach((b) => (b.disabled = true))
   const sent = turn(game)
-  setTimeout(() => {
-    if (pending && turn(game) === sent) {
-      pending = false
-      refresh()
-      toast('房主未响应，请重试')
-    }
-  }, 3000)
+  pendingTimers.push(
+    setTimeout(() => {
+      if (pending && turn(game) === sent) room?.submit(move)
+    }, 1500),
+    setTimeout(() => {
+      if (pending && turn(game) === sent) room?.requestSync()
+    }, 3500),
+    setTimeout(() => {
+      if (pending && turn(game) === sent) {
+        pending = false
+        clearPendingTimers()
+        refresh()
+        toast('网络较慢，已请求同步，请稍后重试')
+      }
+    }, 5500)
+  )
 }
 
 function setupPage() {
@@ -373,10 +423,15 @@ function guide(step = guideStep, choice = '') {
   show('guide', '新手学堂', guidePage(step, choice, !solo()))
   dialog.querySelector('h3').focus({ preventScroll: true })
 }
+function updateLobbyStatus() {
+  const el = $('lobbyNetStatus')
+  if (el && room) el.innerHTML = netStatusHtml(room)
+}
 function displayLobby() {
   if (room && !room.game) {
     show('lobby', '好友房间', lobby(room, config, options))
     breakerNote()
+    updateLobbyStatus()
   }
 }
 function joinRoom(host) {
@@ -385,19 +440,34 @@ function joinRoom(host) {
   if (!host && !/^\d{4}$/.test(code)) throw Error('请输入四位数字房间码')
   const name = nickname($('nickname').value) || '玩家'
   const tpl = validTemplate($('nameTemplate')?.value || profile.nameTemplate)
+  const rawWss = ($('customWss')?.value || '').trim()
+  const forceRelay = !!$('forceRelay')?.checked
+  if (rawWss) normalizeBrokerUrl(rawWss)
+  netConfig = { customWss: rawWss, forceRelay }
+  saveNetConfig()
   profile.name = name
   profile.nameTemplate = tpl
   options.nameTemplate = tpl
   save()
   stopAI()
+  clearPendingTimers()
   practiceGame = game
   recordedKey = ''
   show('connecting', '好友组队', '<p>正在连接房间…</p>')
+  const useLocal = localSignal && !netConfig.customWss && !netConfig.forceRelay ? localSignal : null
   room = new Room({
     repoId,
-    localSignal,
+    localSignal: useLocal,
+    brokerUrl: netConfig.customWss || undefined,
+    forceRelay: netConfig.forceRelay,
+    uid: profile.uid,
     name,
     code,
+    notice: (message) => toast(message),
+    status: () => {
+      if (panel === 'lobby') updateLobbyStatus()
+      else if (room?.game) refresh()
+    },
     error: (message) => {
       leave()
       toast(message)
@@ -407,10 +477,16 @@ function joinRoom(host) {
         if (panel !== 'ai') displayLobby()
         return
       }
+      if (room.host) {
+        game = room.game
+        updated()
+        return
+      }
       const first = !game || game.players[seat]?.id !== room.id
       game = room.game
       seat = game.players.findIndex((p) => p.id === room.id)
       pending = false
+      clearPendingTimers()
       if (game.result) recordHand()
       if (first || panel === 'result') hide()
       refresh()
@@ -423,7 +499,8 @@ function joinRoom(host) {
       const p = game.players[index]
       p.kind = 'local'
       p.style = '均衡'
-      toast(p.name + ' 已离开，由内置 AI 接替')
+      p.autoPilot = true
+      toast(p.name + ' 离线超时，暂由内置 AI 托管（重连可接回）')
       if (game.actor === index) updated()
       else {
         room.sync()
@@ -434,11 +511,12 @@ function joinRoom(host) {
   room.connect()
 }
 function leave() {
-  room?.close()
+  room?.close(true)
   room = null
   pending = false
+  clearPendingTimers()
   hide()
-  if (invite) {
+  if (invite || inviteWss || inviteRelay) {
     history.replaceState(null, '', location.pathname)
     invite = ''
   }
@@ -469,11 +547,14 @@ function startRoom() {
 async function share() {
   const url = new URL('./', location.href)
   const lanHost = document.querySelector('meta[name="lan-host"]')?.content
-  if (lanHost && ['localhost', '127.0.0.1'].includes(url.hostname)) url.hostname = lanHost
+  if (lanHost && !netConfig.customWss && !netConfig.forceRelay && ['localhost', '127.0.0.1'].includes(url.hostname))
+    url.hostname = lanHost
   url.searchParams.set('room', room.code)
+  if (netConfig.customWss.trim()) url.searchParams.set('wss', netConfig.customWss.trim())
+  if (netConfig.forceRelay) url.searchParams.set('relay', '1')
   try {
     await navigator.clipboard.writeText(url.href)
-    toast('邀请链接已复制')
+    toast('邀请链接已复制（含跨网配置）')
   } catch {
     const box = $('inviteUrl') || document.createElement('input')
     box.id = 'inviteUrl'
@@ -558,12 +639,6 @@ const commands = {
     updated()
     toast('已重置触线玩家净胜与筹码，继续下一手')
   },
-  fillNum: (_, button) => {
-    const input = $(button.dataset.target)
-    if (!input) return
-    input.value = button.dataset.val
-    input.dispatchEvent(new Event('input', { bubbles: true }))
-  },
   fillPct: (_, button) => {
     const target = button.dataset.target
     const input = $(target)
@@ -643,7 +718,15 @@ const commands = {
   friends: () =>
     room
       ? commands.roomInfo()
-      : show('friends', '好友组队', friendsPage(profile.name, invite, localSignal, profile.nameTemplate)),
+      : show(
+          'friends',
+          '好友组队',
+          friendsPage(profile.name, invite, localSignal, profile.nameTemplate, netConfig)
+        ),
+  retryRoom: () => {
+    room?.retryNow()
+    toast('正在尝试重新连接房主…')
+  },
   host: () => joinRoom(true),
   join: () => joinRoom(false),
   deal: startRoom,
@@ -664,7 +747,10 @@ const commands = {
       'roomInfo',
       '房间 ' + room.code,
       `
-    <p>WebRTC 直连 · ${room.host ? '你是房主' : '好友对局'}</p>
+    <div class="net-status-bar">${netStatusHtml(room)}</div>
+    <p>${room.host ? '你是房主' : '好友对局'}${
+        netConfig.customWss ? ' · 自建 WSS：' + escape(netConfig.customWss) : ''
+      }</p>
     ${game.teams ? '<div class="scores">' + scores(game) + '</div>' : ''}
     ${game.players
       .map(
@@ -672,7 +758,15 @@ const commands = {
           `<div class="member">${pixelAvatar(p.name)}<span class="member-name">${escape(p.name)}${meTag(
             i === seat
           )}</span>${game.teams ? team(p) : ''}<small>${
-            p.kind === 'human' ? '真人' : p.kind === 'remote' ? 'DeepSeek' : '内置 AI'
+            p.autoPilot
+              ? 'AI 托管'
+              : p.kind === 'human'
+              ? p.online === false
+                ? '重连中'
+                : '真人'
+              : p.kind === 'remote'
+              ? 'DeepSeek'
+              : '内置 AI'
           }</small> 净胜 ${p.net}</div>`
       )
       .join('')}
@@ -750,8 +844,20 @@ dialog.addEventListener('cancel', (e) => {
 dialog.addEventListener('click', (e) => {
   if (e.target === dialog) closePanel()
 })
+window.addEventListener('online', () => {
+  if (!room) return
+  if (room.reconnecting) room.retryNow()
+  else if (!room.host && room.game) room.requestSync()
+  else room.peer?.pingNow?.()
+})
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || !room) return
+  if (room.reconnecting) room.retryNow()
+  else if (!room.host && room.game) room.requestSync()
+  else room.peer?.pingNow?.()
+})
 window.addEventListener('pagehide', () => {
-  room?.close()
+  room?.close(false)
   stopAI()
 })
 window.addEventListener('pageshow', (e) => {
