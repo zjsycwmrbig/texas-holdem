@@ -328,12 +328,18 @@ function playerResultRow(item, maxDelta, showTeams) {
   const { tier } = deltaScale(item.delta, maxDelta)
   return `<div class="member result-member">
     ${pixelAvatar(item.name)}
-    <span class="member-name">${escape(item.name)}${meTag(item.isMe)}</span>
-    ${showTeams ? team(item) : ''}
-    <div class="mini">${(item.hole.length === 2 ? item.hole : ['?', '?'])
-      .map((c) => card(c))
-      .join('')}</div>
-    <small>${escape(item.hand)}</small>
+    <div class="result-info">
+      <div class="result-who">
+        <span class="member-name">${escape(item.name)}${meTag(item.isMe)}</span>
+        ${showTeams ? team(item) : ''}
+      </div>
+      <div class="result-hand">
+        <div class="mini">${(item.hole.length === 2 ? item.hole : ['?', '?'])
+          .map((c) => card(c))
+          .join('')}</div>
+        <small>${escape(item.hand)}</small>
+      </div>
+    </div>
     <div class="member-pnl ${tone} tier-${tier}">
       <b>${signed(item.delta)}</b>
       <span class="member-bar"><i style="width:${Math.max(toCents(item.delta) ? 12 : 0, barPct)}%"></i></span>
