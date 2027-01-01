@@ -3,7 +3,8 @@ import { deal, act, nextHand, roundChips, normalizeBreaker, toCents } from './po
 import { localMove, remoteMove, settings, styles } from './ai.js'
 import { Room, nickname, turn } from './room.js'
 import { icon } from './art.js'
-import { $, paint, preset, setAmount, escape, scores, team, coach } from './table.js'
+import { pixelAvatar } from './pixel.js'
+import { $, paint, preset, setAmount, escape, scores, team, coach, meTag } from './table.js'
 import { head, setup, aiForm, friendsPage, lobby, summary, settingsPage, historyDetail } from './dialogs.js'
 import { lessons, lessonPage, rankPage } from './learn.js'
 import { guidePage, pickCard } from './guide.js'
@@ -236,6 +237,32 @@ function setupPage() {
   sourceNote()
   breakerNote()
 }
+function ratioBase() {
+  const buyIn = Math.abs(Number($('buyIn')?.value) || 0)
+  if (buyIn > 0) return buyIn
+  const bb = Math.abs(Number($('blind')?.value) || 0)
+  return bb > 0 ? roundChips(bb * 100) : 2000
+}
+function ratioNote() {
+  const buyIn = Math.abs(Number($('buyIn')?.value) || 0)
+  const label = buyIn > 0 ? '初始筹码' : '100 倍大盲'
+  const base = ratioBase()
+  for (const [inputId, hintId] of [
+    ['maxLoss', 'maxLossRatio'],
+    ['maxWin', 'maxWinRatio'],
+  ]) {
+    const hint = $(hintId)
+    const input = $(inputId)
+    if (!hint || !input) continue
+    const val = Number(input.value)
+    if (!input.value || !Number.isFinite(val) || val <= 0) {
+      hint.textContent = '不限'
+    } else {
+      const pct = Math.round((val / base) * 1000) / 10
+      hint.textContent = `= ${label}的 ${pct}%`
+    }
+  }
+}
 function breakerNote() {
   const modeEl = $('breakerMode')
   const customEl = $('breakerCustom')
@@ -250,6 +277,7 @@ function breakerNote() {
   } else {
     hintEl.textContent = '保护熔断：单人累计净输达止损线将自动限额全下；净赢达止盈线时超额部分退还输家，触线后提示熔断。'
   }
+  ratioNote()
 }
 function sourceNote() {
   const el = $('sourceNote')
@@ -536,6 +564,38 @@ const commands = {
     input.value = button.dataset.val
     input.dispatchEvent(new Event('input', { bubbles: true }))
   },
+  fillPct: (_, button) => {
+    const target = button.dataset.target
+    const input = $(target)
+    if (!input) return
+    const pct = Number(button.dataset.pct)
+    if (!pct) {
+      input.value = ''
+    } else {
+      const value = roundChips((ratioBase() * pct) / 100)
+      input.value = target === 'blind' ? Math.max(0.02, value) : value
+    }
+    ratioNote()
+  },
+  breakerPreset: (_, button) => {
+    const modeEl = $('breakerMode')
+    if (!modeEl) return
+    const base = ratioBase()
+    const map = {
+      zero: ['zero', '', ''],
+      unlimited: ['unlimited', '', ''],
+      lose100: ['custom', roundChips(base), ''],
+      soft: ['custom', roundChips(base * 0.5), roundChips(base)],
+      guard: ['custom', roundChips(base), roundChips(base * 2)],
+    }
+    const cfg = map[button.dataset.preset]
+    if (!cfg) return
+    modeEl.value = cfg[0]
+    if ($('maxLoss')) $('maxLoss').value = cfg[1]
+    if ($('maxWin')) $('maxWin').value = cfg[2]
+    breakerNote()
+    ratioNote()
+  },
   tips: () => {
     profile.tips = !profile.tips
     save()
@@ -608,8 +668,10 @@ const commands = {
     ${game.teams ? '<div class="scores">' + scores(game) + '</div>' : ''}
     ${game.players
       .map(
-        (p) =>
-          `<div class="member">${escape(p.name)} ${game.teams ? team(p) : ''}<small>${
+        (p, i) =>
+          `<div class="member">${pixelAvatar(p.name)}<span class="member-name">${escape(p.name)}${meTag(
+            i === seat
+          )}</span>${game.teams ? team(p) : ''}<small>${
             p.kind === 'human' ? '真人' : p.kind === 'remote' ? 'DeepSeek' : '内置 AI'
           }</small> 净胜 ${p.net}</div>`
       )
@@ -657,6 +719,7 @@ document.addEventListener('input', (e) => {
     }
   }
   if (e.target.id === 'range') setAmount(game, Number(e.target.value))
+  if (['buyIn', 'maxLoss', 'maxWin', 'blind'].includes(e.target.id)) ratioNote()
 })
 document.addEventListener('change', async (e) => {
   if (e.target.id === 'source') sourceNote()

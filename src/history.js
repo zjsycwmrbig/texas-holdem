@@ -18,7 +18,7 @@ export function buildRecord(g, seat, room, now = Date.now()) {
   const myPayout = g.result.payouts[seat] || 0
   const myDelta = myPayout - me.paid
   const winnerSet = new Set(g.result.pots.filter((v) => !v.refund).flatMap((v) => v.winners))
-  const winners = [...winnerSet].map((i) => (i === seat ? '我' : g.players[i].name))
+  const winners = [...winnerSet].map((i) => g.players[i].name)
   const players = g.players.map((p, i) => {
     const show = i === seat || (g.result.showdown && !p.folded)
     const payout = g.result.payouts[i] || 0
@@ -57,7 +57,7 @@ export function buildRecord(g, seat, room, now = Date.now()) {
       amount: entry.amount,
       refund: !!entry.refund,
       reason: entry.reason || '',
-      winners: entry.winners.map((i) => (i === seat ? '我' : g.players[i].name)),
+      winners: entry.winners.map((i) => g.players[i].name),
     })),
     players,
   }

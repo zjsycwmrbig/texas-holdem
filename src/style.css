@@ -117,6 +117,7 @@ main {height:calc(100svh - var(--header));min-height:620px;display:grid;grid-tem
 .hero .pocket .playing {font-size:clamp(50px,min(7.4cqw,12.7cqh),100px);margin:0 -.035em;transform:rotate(-9deg)}
 .hero .pocket .playing+span {transform:rotate(9deg)}
 .hero .plate {min-width:clamp(140px,16cqw,190px)}
+.hero .identity strong span {max-width:6em}
 .hero .bet-group {top:18%;left:108%}
 .size2 .pos1,.size3 .pos1,.size3 .pos2,.size4 .pos2,.size5 .pos2,.size5 .pos3,.size6 .pos3 {--y:13%;--x:50%}
 .size3 .pos1,.size5 .pos2 {--x:32%}
@@ -690,3 +691,14 @@ dialog:has(.walkthrough) {width:min(550px,96vw)}
   .plate-action {left:-3px;top:-9px;height:16px;padding:0 5px;font-size:9px}
   .breaker-pill {display:none}
 }
+
+
+/* Pixel avatars, self tag & breaker presets */
+.avatar.pixel {image-rendering:pixelated}
+.me-tag {display:inline-flex;align-items:center;font-weight:700;font-style:normal;font-size:10px;line-height:1.4;border-radius:4px;color:#ffd485;background:#ffd48522;padding:0 4px;margin-left:4px;flex-shrink:0}
+.member-name {display:inline-flex;align-items:center;min-width:0;max-width:8.5em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row-name {display:inline-flex;align-items:center;gap:2px}
+.preset-row {display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.preset-chip {height:27px;padding:0 10px;font-size:12px;background:#2e2847;border-color:#9e84e645;color:#e6ddff}
+.preset-chip:hover {background:#43366a}
+.ratio-hint {font-size:11px;color:#a9a2c4;min-height:14px}

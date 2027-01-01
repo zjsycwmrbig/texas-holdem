@@ -1,5 +1,6 @@
 import { legal, pot, streets, handName, hands, ranks, roundChips, chipStep, toCents } from './poker.js'
-import { avatar, card, chips, icon } from './art.js'
+import { card, chips, icon } from './art.js'
+import { pixelAvatar } from './pixel.js'
 import { teamTotals } from './room.js'
 import { summarizeHistory } from './history.js'
 
@@ -15,7 +16,9 @@ export const signed = (n) => {
   return v > 0 ? '+' + formatter.format(v) : formatter.format(v)
 }
 export const $ = (id) => document.getElementById(id)
-export const who = (p, me) => (p.id === me.id ? '我' : escape(p.name))
+export const who = (p) => escape(p.name)
+export const meTag = (isMe) => (isMe ? '<em class="me-tag">我</em>' : '')
+export const whoTag = (p, me) => escape(p.name) + meTag(p.id === me.id)
 export const team = (p) => `<b class="team t${p.team}">${p.team ? '蓝' : '红'}队</b>`
 export function scores(g) {
   return teamTotals(g.players)
@@ -100,7 +103,8 @@ function layout(g, me) {
       const winner = g.result?.pots.some((pot) => !pot.refund && pot.winners.includes(i))
       const shown = n && g.result?.showdown && !p.folded
       const cards = n && !shown ? ['?', '?'] : p.hole
-      const title = p.kind === 'human' ? '真人' : p.kind === 'remote' ? 'DeepSeek' : '内置 AI · ' + p.style
+      const roleLabel = p.kind === 'human' ? '真人' : p.kind === 'remote' ? 'DeepSeek' : '内置 AI · ' + p.style
+      const title = `${escape(p.name)}（${roleLabel}）`
       const last = p.last
       const trig = triggerBySeat.get(i)
 
@@ -151,9 +155,9 @@ function layout(g, me) {
       } ${winner ? 'winner' : ''} ${trig ? 'triggered' : ''}" title="${title}">
       <div class="pocket${shown ? ' shown' : ''}">${cards.map((c) => card(c)).join('')}</div>
       <div class="plate">
-        <div class="portrait">${avatar(p.avatar)}</div>
-        <div class="identity"><strong><span>${n ? escape(p.name) : '我'}</span>${
-        g.teams ? team(p) : status ? '<em>' + status + '</em>' : ''
+        <div class="portrait">${pixelAvatar(p.name)}</div>
+        <div class="identity"><strong><span>${escape(p.name)}</span>${
+        g.teams ? team(p) + meTag(!n) : !n ? meTag(true) : status ? '<em>' + status + '</em>' : ''
       }</strong>
         <div class="stack${toCents(p.stack) < 0 ? ' negative' : ''}"><i></i>${num(p.stack)}</div></div>
         ${actionText ? `<span class="plate-action action-tag ${actionCls}">${actionText}</span>` : ''}
@@ -425,7 +429,7 @@ export function feed(g, me, tab, records = []) {
     for (const { seat, label, amount } of actions) {
       const p = g.players[seat]
       const mapped = actionDisplay(label)
-      rows.push(`<div class="row">${avatar(p.avatar)}<span class="row-name">${who(p, g.players[me])}</span>
+      rows.push(`<div class="row">${pixelAvatar(p.name)}<span class="row-name">${whoTag(p, g.players[me])}</span>
        <span class="row-act ${mapped.cls}">${mapped.text}</span>
        <b class="row-amount">${toCents(amount) > 0 ? '<i></i>' + num(amount) : ''}</b></div>`)
     }
@@ -433,7 +437,7 @@ export function feed(g, me, tab, records = []) {
   if (!g.result) {
     const p = g.players[g.actor]
     rows.push(
-      `<div class="row now">${avatar(p.avatar)}<span class="row-name">${who(
+      `<div class="row now">${pixelAvatar(p.name)}<span class="row-name">${whoTag(
         p,
         g.players[me]
       )}</span><span class="row-act act-think">${g.actor === me ? '轮到你行动' : '思考中…'}</span></div>`

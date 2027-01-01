@@ -1,5 +1,6 @@
-import { icon, avatar, card } from './art.js'
-import { escape, signed, team, scores, num, who, deltaTone, deltaScale, breakerSummary } from './table.js'
+import { icon, card } from './art.js'
+import { pixelAvatar } from './pixel.js'
+import { escape, signed, team, scores, num, who, meTag, deltaTone, deltaScale, breakerSummary } from './table.js'
 import { official, defaultModel, styles } from './ai.js'
 import { handName, pot, roundChips, toCents } from './poker.js'
 import { TEMPLATE_OPTIONS } from './names.js'
@@ -35,9 +36,38 @@ function quickChips(targetId, values) {
     .join('')}</div>`
 }
 
+function quickPct(targetId, entries) {
+  return entries
+    .map(
+      ([pct, label]) =>
+        `<button type="button" class="chip-pick" data-do="fillPct" data-target="${targetId}" data-pct="${pct}">${label}</button>`
+    )
+    .join('')
+}
+
 function breakerFields(breaker = { mode: 'zero', maxLoss: 0, maxWin: 0 }) {
   const mode = breaker.mode || 'zero'
+  const presets = [
+    ['zero', '常规到 0'],
+    ['unlimited', '无限制'],
+    ['lose100', '输光即停'],
+    ['soft', '温和局'],
+    ['guard', '保护局'],
+  ]
+  const pctList = [
+    [25, '25%'],
+    [50, '50%'],
+    [100, '100%'],
+    [200, '200%'],
+    [0, '不限'],
+  ]
   return `<div class="breaker-box">
+    <div class="preset-row">${presets
+      .map(
+        ([key, label]) =>
+          `<button type="button" class="chip-pick preset-chip" data-do="breakerPreset" data-preset="${key}">${label}</button>`
+      )
+      .join('')}</div>
     <label>熔断模式<select id="breakerMode">${options(
       [
         ['zero', '常规模式（到 0 熔断）'],
@@ -51,11 +81,15 @@ function breakerFields(breaker = { mode: 'zero', maxLoss: 0, maxWin: 0 }) {
         <input id="maxLoss" type="number" step="any" min="0" value="${
           breaker.maxLoss > 0 ? breaker.maxLoss : ''
         }" placeholder="留空或 0 不限">
+        <div class="quick-picks">${quickPct('maxLoss', pctList)}</div>
+        <small class="ratio-hint" id="maxLossRatio"></small>
       </label>
       <label>单人最多赢（止盈）
         <input id="maxWin" type="number" step="any" min="0" value="${
           breaker.maxWin > 0 ? breaker.maxWin : ''
         }" placeholder="留空或 0 不限">
+        <div class="quick-picks">${quickPct('maxWin', pctList)}</div>
+        <small class="ratio-hint" id="maxWinRatio"></small>
       </label>
     </div>
     <p class="breaker-hint" id="breakerHint"></p>
@@ -99,7 +133,16 @@ export function setup({
     </label>
     <label>大盲注（小盲为一半）
       <input id="blind" type="number" step="any" min="0.02" value="${bb}" placeholder="如 0.2、1、20">
-      ${quickChips('blind', [0.2, 1, 2, 20])}
+      <div class="quick-picks">${[0.2, 1, 2, 20]
+        .map(
+          (v) =>
+            `<button type="button" class="chip-pick" data-do="fillNum" data-target="blind" data-val="${v}">${v}</button>`
+        )
+        .join('')}${quickPct('blind', [
+    [0.5, '0.5%'],
+    [1, '1%'],
+    [2, '2%'],
+  ])}</div>
     </label>
   </div>
   ${breakerFields(breaker)}
@@ -188,7 +231,7 @@ export function lobby(room, connected, rules = { buyIn: 2000, bb: 20, breaker: {
       }</div>
     <div class="members">${roster
       .map(
-        (p, i) => `<div class="member">${avatar(p.avatar)}${escape(p.name)}
+        (p, i) => `<div class="member">${pixelAvatar(p.name)}${escape(p.name)}
       <small>${
         !i ? '房主' : p.kind === 'human' ? '真人' : p.kind === 'remote' ? 'DeepSeek' : '内置 AI'
       }</small>
@@ -257,8 +300,8 @@ function playerResultRow(item, maxDelta, showTeams) {
   const barPct = maxDelta > 0 ? Math.round((Math.abs(item.delta) / maxDelta) * 100) : 0
   const { tier } = deltaScale(item.delta, maxDelta)
   return `<div class="member result-member">
-    ${avatar(item.avatar)}
-    <span>${item.isMe ? '我' : escape(item.name)}</span>
+    ${pixelAvatar(item.name)}
+    <span class="member-name">${escape(item.name)}${meTag(item.isMe)}</span>
     ${showTeams ? team(item) : ''}
     <div class="mini">${(item.hole.length === 2 ? item.hole : ['?', '?'])
       .map((c) => card(c))
