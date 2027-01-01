@@ -1,20 +1,20 @@
-import { card, icon } from './art.js'
+import { card } from './art.js'
 import { ranking } from './table.js'
 
 export const lessons = [
   {
     title: '两张底牌，五张公共牌',
     body: '你会收到两张只有自己能看的底牌。桌面会陆续出现五张大家共用的公共牌。摊牌时，从这七张牌中选出最强的五张，可以用两张、一张，甚至零张底牌。',
-    board: 'As Ks Qs Js Ts',
-    pocket: '2h 4c',
-    question: '公共牌已经是皇家同花顺。你可以只用公共牌吗？',
-    choices: ['不行，至少要用一张底牌', '可以，所有留到摊牌的人平分'],
+    board: 'Qh 8s 4c',
+    pocket: 'As Qs',
+    question: '你的黑桃 Q 能和桌上的红桃 Q 凑成一对吗？',
+    choices: ['不能，花色不同', '能，点数相同就行'],
     answer: 1,
-    why: '五张公共牌就是最好的组合。花色不分高低，同样的五张牌不会再比第六张。',
+    why: '一对只看点数。两张 Q 来自哪里、是什么花色都没关系。比如手上有两张 8，也是一对。',
   },
   {
     title: '一手牌的四轮行动',
-    body: 'D 是庄家位置，每手顺时针移动。多人桌上，左边两位依次下小盲和大盲。翻牌前从大盲左边开始，之后从庄家左边第一位仍能行动的人开始。单挑时庄家下小盲，翻牌前先行动。',
+    body: '先只看自己的两张牌，决定要不要继续。之后公共牌按 3、1、1 的顺序发出，分别叫翻牌、转牌、河牌。每次发完都能重新决定。最后只剩一个人时，这个人直接赢，不用等牌发完。',
     board: 'Qh 8s 4c',
     pocket: 'As Qs',
     question: '翻牌前下注完成，桌面一次发出三张公共牌。下一张叫什么？',
@@ -24,11 +24,11 @@ export const lessons = [
   },
   {
     title: '过牌、跟注与加注',
-    body: '无人下注时，可以过牌或主动下注。有人下注后，可以弃牌、跟到同样的数额或加注。加注按钮上的数字表示本轮投入的总额。常规最小加注幅度等于上一笔完整的加注幅度。',
+    body: '过牌是先不出筹码，保留手里的牌。有人下注后，想继续就得跟到对方的数额，或者放更多，叫加注。如果不想再出筹码，可以弃牌，退出这一手。',
     question: '你已下大盲 20，对手加注至 60。你还要补多少才能跟注？',
     choices: ['20', '40', '60'],
     answer: 1,
-    why: '60 减去本轮已投入的 20 等于 40。若想再加注，常规最小总额是 60 加 40，即 100。',
+    why: '这轮已经放的 20 也算在内。对手放了 60，你只差 60 − 20 = 40。进入下一轮后，重新从 0 算。',
   },
   {
     title: '认牌型与踢脚牌',
@@ -58,9 +58,8 @@ export function lessonPage(index, progress, chosen) {
       .split(' ')
       .map((c) => card(c))
       .join('')
-  return `<div class="learn-top">入门课程 · 已完成 ${progress.length} / ${
-    lessons.length
-  }<button class="plain" data-do="ranking">牌型速查 ${icon('right', 14)}</button></div>
+  return `<div class="guide-nav"><button data-do="learn">动画带练</button><b>分课练习</b><button data-do="ranking">牌型速查</button></div>
+    <div class="learn-top">入门课程 · 已完成 ${progress.length} / ${lessons.length}</div>
     <div class="steps">${lessons
       .map(
         (l, i) =>
@@ -100,6 +99,6 @@ export function lessonPage(index, progress, chosen) {
 }
 
 export const rankPage = () =>
-  '<p>从强到弱排列。点数相同的情况下，四种花色平等。</p>' +
-  ranking() +
-  '<button class="secondary full" data-do="learn">返回课程</button>'
+  '<p>越靠上越强。先比牌型，再比点数。点数从大到小是 A、K、Q、J、10 到 2。花色不分大小。A 也能和 2、3、4、5 连成顺子。</p>' +
+  ranking(true) +
+  '<button class="secondary full" data-do="backToCourse">返回课程</button>'

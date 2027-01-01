@@ -26,7 +26,11 @@ function topBar(g, room) {
     15
   )}</button>
     <span class="bar-item">${icon('chip', 16)} 盲注 ${g.bb / 2} / ${g.bb}</span>
-    <span class="bar-item">第 ${g.number} 手</span>
+    ${
+      g.lesson
+        ? `<button class="demo-entry" data-do="guide" data-index="0">${icon('play', 14)}动画带练</button>`
+        : `<span class="bar-item">第 ${g.number} 手</span>`
+    }
     ${g.teams ? '<div class="scores">' + scores(g) + '</div>' : ''}
     <button class="plain" data-do="${room ? 'leave' : 'setup'}" aria-label="${
     room ? '离开房间' : '重新开局'
@@ -175,12 +179,17 @@ export function coach(g, me, enabled) {
       : '其他人都弃牌时，最后留在牌局里的人直接获胜，无需亮出底牌。'
   else if (p.folded) hint = '已投入的筹码会留在底池里。你可以观察其他人如何行动，下一手再加入。'
   else if (g.actor !== me) hint = '观察其他人的下注。轮到你时，可以根据新出现的公共牌和跟注成本重新判断。'
-  else if (g.lesson && g.history.length === 8)
-    hint = '你手里的 Q 和公共牌组成了顶对，A 是踢脚牌。试试跟注 40，看看下一张牌。'
+  else if (g.lesson && g.street === 1 && !p.bet && call === 40)
+    hint =
+      '你的黑桃 Q 和桌上的红桃 Q 凑成了一对。对手刚放了 40。点“跟注 40”就能继续，底池会从 140 变成 180。点“弃牌”会退出这一手。'
+  else if (call && call === p.stack)
+    hint = `要跟注，你得放入剩下的全部 ${num(call)} 筹码。这叫全下，之后不用再行动。弃牌则保留这 ${num(
+      call
+    )}，放弃本手。`
   else if (call)
-    hint = `跟注需要 ${num(call)}。若之后无人再下注，约需 ${Math.ceil(
-      (100 * call) / (pot(g) + call)
-    )}% 的底池份额才能回本。也可以弃牌。`
+    hint = `本轮最高投入 ${num(g.target)}，你已放 ${num(p.bet)}。跟注只需补差额 ${num(
+      call
+    )}，底池会变成 ${num(pot(g) + call)}。弃牌不用再放筹码，但这手就退出了。`
   else if (!g.street) hint = '你已经下了大盲注，没有人加注。可以免费过牌，也可以加注，让对手重新选择。'
   else if (g.street === 3) hint = '已经没有新牌了。过牌可以把行动权交给下一位，若无人下注就会摊牌。'
   else hint = '当前无需补筹码。过牌能保留手牌，如果有人在你之后下注，还会轮到你选择。'
@@ -188,7 +197,12 @@ export function coach(g, me, enabled) {
     'bulb',
     19
   )} 新手提示<button role="switch" aria-checked="${enabled}" aria-label="新手提示" data-do="tips"></button></div>
-    ${enabled ? `<div class="strength">当前牌型 <b>${label}${extra}</b></div><p>${hint}</p>` : ''}`
+    ${
+      enabled
+        ? `<div class="strength">当前牌型 <b>${label}${extra}</b></div><p>${hint}</p>
+      <button class="plain explain" data-do="learn">${icon('play', 15)}看动画学一手</button>`
+        : ''
+    }`
 }
 
 const examples = [
@@ -203,12 +217,26 @@ const examples = [
   '9s 8s 7s 6s 5s',
   'Ah Kh Qh Jh Th',
 ]
-export function ranking() {
+const definitions = [
+  '没有其他牌型，从最大单张开始比',
+  '两张点数相同',
+  '两组不同的对子',
+  '三张点数相同',
+  '五张点数连续',
+  '五张花色相同',
+  '三张相同点数，再加一对',
+  '四张点数相同',
+  '五张连续且同花色',
+  '同花色的 10、J、Q、K、A',
+]
+export function ranking(explain = false) {
   return `<div class="ranking">${[...hands]
     .reverse()
     .map(
       (h, i) =>
-        `<div><span>${i + 1}. ${h}</span><div class="mini">${examples[9 - i]
+        `<div><span>${i + 1}. ${h}${
+          explain ? `<small>${definitions[9 - i]}</small>` : ''
+        }</span><div class="mini">${examples[9 - i]
           .split(' ')
           .map((c) => card(c))
           .join('')}</div></div>`

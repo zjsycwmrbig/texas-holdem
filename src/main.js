@@ -6,6 +6,7 @@ import { icon, names } from './art.js'
 import { $, paint, preset, setAmount, escape, scores, team, coach } from './table.js'
 import { head, setup, aiForm, friendsPage, lobby, summary, settingsPage } from './dialogs.js'
 import { lessons, lessonPage, rankPage } from './learn.js'
+import { guidePage, pickCard } from './guide.js'
 
 const repoId = await resolveRepoId()
 const store = new RepoStorage(repoId)
@@ -20,6 +21,10 @@ let seat = 0,
   panel = '',
   course = 0,
   pending = false
+let guideStep = 0,
+  guideChoice = '',
+  rankOrigin = 'learn',
+  quizAnswer = null
 const solo = () => !room?.game
 
 function restore(data) {
@@ -229,11 +234,18 @@ function applyAI(clear = false) {
 
 function learn(index = course, answer = null) {
   course = index
+  quizAnswer = answer
   if (answer === lessons[index].answer && !profile.progress.includes(index)) {
     profile.progress.push(index)
     save()
   }
   show('learn', '新手学堂', lessonPage(index, profile.progress, answer))
+}
+function guide(step = guideStep, choice = '') {
+  guideStep = step
+  guideChoice = choice
+  show('guide', '新手学堂', guidePage(step, choice, !solo()))
+  dialog.querySelector('h3').focus({ preventScroll: true })
 }
 function displayLobby() {
   if (room && !room.game) show('lobby', '好友房间', lobby(room, config))
@@ -398,10 +410,18 @@ const commands = {
   },
   export: backup,
   import: () => $('backup').click(),
-  learn: () => learn(),
+  learn: () => guide(guideStep, guideChoice),
+  guide: (i) => guide(i),
+  pick: (i) => guide(2, pickCard(i)),
+  tryMove: (i) => (i === 1 ? guide(4) : guide(3, i === 0 ? 'fold' : 'raise')),
+  quiz: () => learn(course, quizAnswer),
   lesson: (i) => learn(i),
   answer: (i) => learn(course, i),
-  ranking: () => show('ranking', '牌型速查', rankPage()),
+  ranking: () => {
+    rankOrigin = panel
+    show('ranking', '牌型速查', rankPage())
+  },
+  backToCourse: () => (rankOrigin === 'guide' ? commands.learn() : commands.quiz()),
   friends: () =>
     room ? commands.roomInfo() : show('friends', '好友组队', friendsPage(profile.name, invite, localSignal)),
   host: () => joinRoom(true),
