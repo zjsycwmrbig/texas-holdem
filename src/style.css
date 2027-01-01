@@ -43,7 +43,8 @@ nav .active:after {content:'';position:absolute;inset:auto 0 -1px;height:3px;bor
 .icon-btn {width:32px;height:36px}
 .plain {gap:6px;font-size:13px}
 main {height:calc(100svh - var(--header));min-height:620px;display:grid;grid-template-columns:minmax(0,1fr) clamp(288px,22.5vw,350px);max-width:1780px;padding:26px clamp(24px,3vw,72px) 30px;margin:auto;gap:clamp(24px,2.4vw,48px)}
-#table {display:grid;grid-template-rows:38px 1fr 104px;min-width:0}
+#table {display:grid;grid-template-rows:38px minmax(0,1fr) auto;min-width:0}
+#actions {min-height:104px}
 .bar,.bar-item,.scores {display:flex;align-items:center;gap:8px}
 .bar {font-size:13px;color:#b2afc7;gap:20px}
 .mode {height:35px;font-size:14px;gap:9px;font-weight:600;color:#eeebff}
@@ -244,7 +245,8 @@ h2 {font-size:19px}h3 {font-size:16px;margin:22px 0 9px}
 @media (max-height:800px) and (min-width:961px) {
   :root {--header:64px}
   main {padding-block:15px 20px}
-  #table {grid-template-rows:34px 1fr 90px}
+  #table {grid-template-rows:34px minmax(0,1fr) auto}
+  #actions {min-height:90px}
   .hero {--y:89%}
   #center {gap:10px}
   .row {min-height:37px}
@@ -268,7 +270,8 @@ h2 {font-size:19px}h3 {font-size:16px;margin:22px 0 9px}
 @media (max-width:960px) {
   :root {--header:65px}
   main {display:block;height:auto;padding:14px 20px 32px}
-  #table {height:clamp(610px,calc(100svh - var(--header) - 48px),800px);grid-template-rows:36px 1fr 94px}
+  #table {height:auto;min-height:clamp(610px,calc(100svh - var(--header) - 48px),800px);grid-template-rows:36px minmax(420px,1fr) auto}
+  #actions {min-height:94px}
   aside {display:grid;grid-template-columns:1fr 1fr;align-items:start;margin-top:18px}
   .feed {height:400px}
   header {padding:0 20px}
@@ -291,7 +294,8 @@ h2 {font-size:19px}h3 {font-size:16px;margin:22px 0 9px}
   #aiButton {font-size:12px;height:32px;padding:0 10px}
   .utility {justify-self:end}
   main {padding:7px 12px 20px}
-  #table {height:clamp(548px,calc(100svh - var(--header) - 26px),730px);grid-template-rows:36px 1fr 126px}
+  #table {height:auto;min-height:clamp(548px,calc(100svh - var(--header) - 26px),730px);grid-template-rows:36px minmax(360px,1fr) auto;gap:6px}
+  #actions {min-height:126px}
   .bar {padding:0 4px;gap:10px;position:relative;font-size:12px}
   .bar-item {padding-left:10px;gap:4px}
   .bar-item svg,.bar .plain span {display:none}
@@ -729,4 +733,19 @@ dialog:has(.walkthrough) {width:min(550px,96vw)}
 @keyframes pulse-soft {50%{opacity:.6}}
 @media (max-width:740px) {
   .bar-item.net-pill {display:none}
+}
+
+
+/* Mobile post-hand settlement layout (overrides desktop .end/.end-buttons cleanly) */
+@media (max-width:740px) {
+  .end {display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px 10px;padding:6px 8px;text-align:left}
+  .result-pnl {min-width:118px;padding:6px 10px;gap:2px 6px}
+  .result-pnl .pnl-label {font-size:11px}
+  .result-pnl small {font-size:10px}
+  .result-copy {margin-right:0;gap:3px;min-width:0}
+  .result-copy strong {font-size:14px}
+  .result-copy span {font-size:12px;line-height:1.35;white-space:normal}
+  .end-buttons {grid-column:1 / -1;display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));gap:8px;width:100%}
+  .end-buttons button {height:40px;width:100%}
+  .end-buttons>span {display:flex;align-items:center;justify-content:center;font-size:12px;color:var(--muted)}
 }
