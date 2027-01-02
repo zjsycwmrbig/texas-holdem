@@ -4,10 +4,10 @@ import { pixelAvatar } from './pixel.js'
 import { teamTotals } from './room.js'
 import { summarizeHistory } from './history.js'
 import { evaluateTitle } from './titles.js'
+import { pileCounts } from './dealer.js'
 
 const animState = {
   handKey: '',
-  boardCount: 0,
   shownSeats: new Set(),
   hadResult: false,
 }
@@ -141,7 +141,7 @@ export function betBadge(g, i) {
   </div>`
 }
 
-function layout(g, me, { isNewHand = false, prevShown = new Set(), anim = true } = {}) {
+function layout(g, me, { prevShown = new Set(), anim = true } = {}) {
   const totalPot = pot(g)
   const triggerBySeat = new Map()
   for (const t of g.result?.triggers || []) {
@@ -160,7 +160,7 @@ function layout(g, me, { isNewHand = false, prevShown = new Set(), anim = true }
         : 'AI'
       const winner = g.result?.pots.some((pot) => !pot.refund && pot.winners.includes(i))
       const shown = n && g.result?.showdown && !p.folded
-      const cards = n && !shown ? ['?', '?'] : p.hole
+      const cards = p.folded ? [] : g.undealt || (n && !shown) ? ['?', '?'] : p.hole
       const roleLabel = p.autoPilot
         ? '离线 · AI 托管'
         : p.kind === 'human'
@@ -223,18 +223,14 @@ function layout(g, me, { isNewHand = false, prevShown = new Set(), anim = true }
       const newlyShown = shown && !prevShown.has(i)
       const pocketHtml = cards
         .map((c, idx) => {
-          let cls = ''
-          if (anim) {
-            if (!n && isNewHand) cls = `anim-deal d${idx}`
-            else if (newlyShown) cls = `anim-reveal d${idx}`
-          }
+          const cls = g.undealt ? 'undealt' : anim && newlyShown ? `anim-reveal d${idx}` : ''
           return card(c, cls)
         })
         .join('')
 
       return `<div class="seat pos${n}${n ? '' : ' hero'} ${active ? 'current' : ''} ${
         p.folded ? 'folded' : ''
-      } ${p.online === false ? 'offline' : ''} ${winner ? 'winner' : ''} ${trig ? 'triggered' : ''}" title="${title}">
+      } ${p.online === false ? 'offline' : ''} ${winner ? 'winner' : ''} ${trig ? 'triggered' : ''}" data-seat="${i}" title="${title}">
       <div class="pocket${shown ? ' shown' : ''}">${pocketHtml}</div>
       <div class="plate clickable" role="button" tabindex="0" data-do="playerInfo" data-index="${i}" aria-label="${title}">
         <div class="portrait">${pixelAvatar(p.name, '', p.avatarKey)}</div>
@@ -252,17 +248,16 @@ function layout(g, me, { isNewHand = false, prevShown = new Set(), anim = true }
     .join('')
 }
 
-function board(g, prevBoardCount = 0, anim = true) {
+function board(g) {
+  const { stock, waste, burns, folded } = pileCounts(g)
+  const phase = g.result ? (g.result.showdown ? '摊牌' : '本手结束') : phases[g.street]
   return `<div class="pot">${chips()}<span>底池</span><strong>${num(pot(g))}</strong></div>
-    <div class="board">${Array.from({ length: 5 }, (_, i) => {
-      const c = g.board[i]
-      const isNew = anim && c && i >= prevBoardCount
-      const delay = isNew ? ` d${Math.min(2, i - prevBoardCount)}` : ''
-      return card(c, isNew ? `anim-flip${delay}` : '')
-    }).join('')}</div>
-    <div class="street"><i></i>${
-      g.result ? (g.result.showdown ? '摊牌' : '本手结束') : phases[g.street]
-    }<i></i></div>`
+    <div class="board">${Array.from({ length: 5 }, (_, i) => card(g.board[i])).join('')}</div>
+    <div class="street">
+      <span class="pile stock">${card('?')}牌堆 <b>${stock}</b></span>
+      <span class="phase">${phase}</span>
+      <span class="pile waste${waste ? '' : ' unused'}" title="烧牌 ${burns} 张 · 弃牌 ${folded} 张">${card('?')}废牌 <b>${waste}</b></span>
+    </div>`
 }
 
 // bestFive groups matching ranks first and puts kickers last.
@@ -594,7 +589,7 @@ export function feed(g, me, tab, records = []) {
        <b class="row-amount">${toCents(amount) > 0 ? '<i></i>' + num(amount) : ''}</b></div>`)
     }
   }
-  if (!g.result) {
+  if (!g.result && g.actor >= 0) {
     const p = g.players[g.actor]
     rows.push(
       `<div class="row now">${pixelAvatar(p.name, '', p.avatarKey)}<span class="row-name">${whoTag(
@@ -602,32 +597,11 @@ export function feed(g, me, tab, records = []) {
         g.players[me]
       )}</span><span class="row-act act-think">${g.actor === me ? '轮到你行动' : '思考中…'}</span></div>`
     )
-  } else rows.push('<button class="plain" data-do="result">查看结算详情 ' + icon('right', 15) + '</button>')
+  } else if (g.result) rows.push('<button class="plain" data-do="result">查看结算详情 ' + icon('right', 15) + '</button>')
   return rows.join('')
 }
 
-export function paint(g, seat, room, tips, tab, records = [], anim = true) {
-  const handKey = `${room?.code || 'solo'}-${g.number}-${g.players.map((p) => p.id).join(',')}-${
-    g.players[seat]?.hole?.join('') || ''
-  }`
-  const isNewHand = handKey !== animState.handKey
-  const prevBoardCount = isNewHand ? 0 : animState.boardCount
-  const prevShown = isNewHand ? new Set() : animState.shownSeats
-  const prevHadResult = isNewHand ? false : animState.hadResult
-  const isNewResult = !!g.result && !prevHadResult
-
-  $('bar').innerHTML = topBar(g, room)
-  $('seats').className = 'size' + g.players.length
-  $('seats').innerHTML = layout(g, seat, { isNewHand, prevShown, anim })
-  const body = board(g, prevBoardCount, anim)
-  if (isNewHand || g.board.length !== prevBoardCount || $('center').innerHTML !== body) {
-    $('center').innerHTML = body
-  }
-  $('actions').innerHTML = controls(g, seat, room, isNewResult, anim)
-  if (g.actor === seat) setAmount(g, legal(g).min)
-  const coachEl = $('coach')
-  coachEl.hidden = !tips
-  coachEl.innerHTML = tips ? coach(g, seat, tips) : ''
+export function paintFeed(g, seat, tab, records) {
   const tabDefs = [
     ['牌局记录', 'list'],
     ['历史对局', 'history'],
@@ -646,9 +620,36 @@ export function paint(g, seat, room, tips, tab, records = [], anim = true) {
     .join('')
   $('feedBody').innerHTML = feed(g, seat, tab, records)
   if (tab === 0) $('feedBody').scrollTop = $('feedBody').scrollHeight
+}
+
+export function paint(g, seat, room, tips, tab, records = [], anim = true) {
+  const handKey = `${room?.code || 'solo'}-${g.number}-${g.players.map((p) => p.id).join(',')}-${
+    g.players[seat]?.hole?.join('') || ''
+  }`
+  const isNewHand = handKey !== animState.handKey
+  const dealing = !g.result && g.actor === -1
+  const prevShown = isNewHand ? new Set() : animState.shownSeats
+  const prevHadResult = isNewHand ? false : animState.hadResult
+  const isNewResult = !!g.result && !prevHadResult
+
+  $('bar').innerHTML = topBar(g, room)
+  $('seats').className = 'size' + g.players.length
+  $('seats').innerHTML = layout(g, seat, { prevShown, anim })
+  $('center').innerHTML = board(g)
+  $('actions').innerHTML = dealing
+    ? '<div class="wait"><span class="pulse"></span><span id="dealStatus">发牌中</span><button class="secondary" data-do="skipDeal">跳过动画</button></div>'
+    : controls(g, seat, room, isNewResult, anim)
+  if (g.actor === seat) setAmount(g, legal(g).min)
+  const coachEl = $('coach')
+  coachEl.hidden = !tips
+  coachEl.innerHTML = !tips ? '' : dealing
+    ? `<div class="coach-head">${icon('cards')} 发牌规则</div><p>从庄家左手边开始，顺时针每人一张，发两圈。${
+        g.burn ? '每轮发公共牌前先盖掉一张，称为烧牌。' : '本桌关闭了烧牌。'
+      }烧牌和弃牌本手都不会再使用。</p>`
+    : coach(g, seat, tips)
+  paintFeed(g, seat, tab, records)
 
   animState.handKey = handKey
-  animState.boardCount = g.board.length
   animState.hadResult = !!g.result
   animState.shownSeats = new Set(
     g.result?.showdown

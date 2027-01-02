@@ -226,7 +226,7 @@ export function settingsPage(profile) {
       <div class="toggle-with-btn">
         <label class="toggle"><input type="checkbox" id="prefAnim" ${
           profile.anim !== false ? 'checked' : ''
-        }>开启发牌、亮牌与结算动画</label>
+        }>开启发牌、烧牌、亮牌与结算动画</label>
         <button type="button" class="chip-pick" data-do="titles">🏆 称号图鉴</button>
       </div>
     </div>

@@ -5,7 +5,7 @@ import { Room, nickname, turn } from './room.js'
 import { normalizeBrokerUrl } from './lib/lan-webrtc.js'
 import { icon } from './art.js'
 import { pixelAvatar, FEATURED_AVATARS } from './pixel.js'
-import { $, paint, preset, setAmount, escape, scores, team, meTag } from './table.js'
+import { $, paint, paintFeed, preset, setAmount, escape, scores, team, meTag } from './table.js'
 import {
   head,
   setup,
@@ -27,6 +27,7 @@ import { pickRandomName, pickUniqueNames, validTemplate } from './names.js'
 import { buildRecord, sanitizeHistory, appendHistory, playerLocalStats } from './history.js'
 import { sound } from './sound.js'
 import { evaluateTitle, buildDemoScene } from './titles.js'
+import { animateDeal, dealFrame, dealPlan, previewDeal } from './dealer.js'
 
 const repoId = await resolveRepoId()
 const store = new RepoStorage(repoId)
@@ -65,6 +66,7 @@ let options = {
 let matchHistory = []
 let game, practiceGame, room, config, previous, aiTimer, aiRequest, testRequest, messageTimer
 let pendingTimers = []
+let lastFrame, currentDeal
 let seat = 0,
   tab = 0,
   panel = '',
@@ -333,6 +335,10 @@ function playGameSounds(g, seatIdx, verdict = null) {
 
 function refresh() {
   applyPrefs()
+  if (currentDeal) {
+    if (!profile.anim) skipDeal()
+    return
+  }
   paint(game, seat, room?.game ? room : null, profile.tips, tab, matchHistory, profile.anim !== false)
   $('aiButton').classList.toggle('linked', !!config)
 }
@@ -383,13 +389,57 @@ function begin(lesson = false) {
 }
 function updated() {
   stopAI()
-  const verdict = game?.result ? evaluateTitle(game, seat) : null
-  if (game?.result) recordHand()
-  playGameSounds(game, seat, verdict)
   if (room?.host && room.game) {
     room.game = game
     room.sync()
   }
+  presentGame()
+}
+
+function cancelDeal() {
+  currentDeal?.controller.abort()
+  currentDeal = null
+}
+
+function skipDeal() {
+  if (!currentDeal) return
+  cancelDeal()
+  presentGame(true)
+}
+
+function presentGame(skip = false) {
+  const key = `${room?.code || 'solo-' + sessionId}-${game.number}`
+  // Network updates can arrive mid-flight. Drain the latest state after this sequence.
+  if (currentDeal && lastFrame.key === key) return
+  cancelDeal()
+  const before = lastFrame
+  lastFrame = dealFrame(game, key)
+  const canAnimate = !skip && profile.anim && !document.hidden && !matchMedia('(prefers-reduced-motion: reduce)').matches
+  const steps = canAnimate ? dealPlan(game, before, lastFrame) : []
+  if (steps.length) {
+    if (!overlayIsDemo) closeSettleOverlay()
+    const controller = new AbortController()
+    const preview = previewDeal(game, before, steps)
+    currentDeal = { controller, preview }
+    paint(preview, seat, room?.game ? room : null, profile.tips, tab, matchHistory, false)
+    animateDeal(game, seat, steps, controller.signal, (step) => {
+      if (step.type === 'board') preview.board.push(game.board[step.index])
+      else preview.players[seat].hole.push(game.players[seat].hole[step.index])
+      if (tab === 3) paintFeed(preview, seat, tab, matchHistory)
+    })
+      .catch((err) => {
+        if (!controller.signal.aborted) console.warn('跳过发牌动画', err.name)
+      })
+      .finally(() => {
+        if (controller.signal.aborted) return
+        currentDeal = null
+        presentGame()
+      })
+    return
+  }
+  const verdict = game.result ? evaluateTitle(game, seat) : null
+  if (game.result) recordHand()
+  playGameSounds(game, seat, verdict)
   refresh()
   if (game?.result) maybeShowSettlement(game, seat, verdict)
   else if (!overlayIsDemo) closeSettleOverlay()
@@ -416,7 +466,7 @@ async function runAI() {
 }
 
 function play(type) {
-  if (seat !== game.actor || pending) return
+  if (currentDeal || seat !== game.actor || pending) return
   const move = type === 'raise' ? { type, to: Number($('range').value) } : { type }
   if (!room || room.host) {
     act(game, seat, move)
@@ -641,6 +691,7 @@ function joinRoom(host) {
   options.nameTemplate = tpl
   save()
   stopAI()
+  cancelDeal()
   clearPendingTimers()
   practiceGame = game
   recordedKey = ''
@@ -696,13 +747,8 @@ function joinRoom(host) {
       seat = game.players.findIndex((p) => p.id === room.id)
       pending = false
       clearPendingTimers()
-      const verdict = game.result ? evaluateTitle(game, seat) : null
-      if (game.result) recordHand()
-      playGameSounds(game, seat, verdict)
       if (first || panel === 'result') hide()
-      refresh()
-      if (game.result) maybeShowSettlement(game, seat, verdict)
-      else if (!overlayIsDemo) closeSettleOverlay()
+      presentGame()
     },
     action: (move) => {
       act(game, game.actor, move)
@@ -793,6 +839,7 @@ function backup() {
 }
 
 const commands = {
+  skipDeal,
   table: () => window.scrollTo({ top: 0, behavior: 'smooth' }),
   close: closePanel,
   setup: setupPage,
@@ -1012,10 +1059,9 @@ const commands = {
     if (!profile.tips) toast('新手提示已关闭，可在右上角设置中重新开启')
   },
   tab: (i) => {
-    const amount = $('range')?.value
     tab = i
-    refresh()
-    if (amount) setAmount(game, Number(amount))
+    $('feedBody').scrollTop = 0
+    paintFeed(currentDeal?.preview || game, seat, tab, matchHistory)
   },
   less: () => setAmount(game, roundChips(Number($('range').value) - game.bb)),
   more: () => setAmount(game, roundChips(Number($('range').value) + game.bb)),
@@ -1250,12 +1296,14 @@ window.addEventListener('online', () => {
   else room.peer?.pingNow?.()
 })
 document.addEventListener('visibilitychange', () => {
+  if (document.hidden) skipDeal()
   if (document.visibilityState !== 'visible' || !room) return
   if (room.reconnecting) room.retryNow()
   else if (!room.host && room.game) room.requestSync()
   else room.peer?.pingNow?.()
 })
 window.addEventListener('pagehide', () => {
+  cancelDeal()
   room?.close(false)
   stopAI()
 })
