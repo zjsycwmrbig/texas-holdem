@@ -1,6 +1,6 @@
 import { icon, card } from './art.js'
 import { pixelAvatar, FEATURED_AVATARS } from './pixel.js'
-import { escape, signed, team, scores, num, who, meTag, deltaTone, deltaScale, breakerSummary } from './table.js'
+import { escape, signed, team, scores, num, who, meTag, deltaTone, deltaScale, breakerSummary, bestCardsHtml } from './table.js'
 import { official, defaultModel, styles } from './ai.js'
 import { bestFive, handName, pot, roundChips, toCents } from './poker.js'
 import { TEMPLATE_OPTIONS } from './names.js'
@@ -407,14 +407,14 @@ function playerResultRow(item, maxDelta, showTeams) {
   const tone = deltaTone(item.delta)
   const barPct = maxDelta > 0 ? Math.round((Math.abs(item.delta) / maxDelta) * 100) : 0
   const { tier } = deltaScale(item.delta, maxDelta)
-  let bestCards = Array.isArray(item.bestCards) && item.bestCards.length ? item.bestCards : []
-  if (!bestCards.length && !item.folded && item.hole?.length === 2 && item.board?.length >= 3) {
-    bestCards = bestFive([...item.hole, ...item.board]).cards
+  let best = item.best
+  if (!best && !item.folded && item.hole?.length === 2) {
+    if (item.bestCards?.length === 5) best = bestFive(item.bestCards)
+    else if (item.board?.length >= 3) best = bestFive([...item.hole, ...item.board])
   }
-  const holeSet = new Set(item.hole || [])
-  const useBest = !item.folded && bestCards.length > 0
+  const useBest = !item.folded && best?.cards.length === 5
   const cardsHtml = useBest
-    ? bestCards.map((c) => card(c, holeSet.has(c) ? 'from-hole' : '')).join('')
+    ? bestCardsHtml(best)
     : (item.hole?.length === 2 ? item.hole : ['?', '?']).map((c) => card(c)).join('')
   return `<div class="member result-member">
     ${pixelAvatar(item.name, '', item.avatarKey)}
@@ -457,15 +457,10 @@ export function titleBannerHtml(verdict) {
   const { rule, tierInfo, insight, tags, ctx } = verdict
   const missedCards =
     (ctx?.missedWin || ctx?.missedSplit || ctx?.foldedStrongHand) && ctx?.myBest?.cards?.length
-      ? (() => {
-          const holeSet = new Set(ctx.myHole || [])
-          return `<div class="title-missed-compare">
-            <small>若未弃牌你的成牌（${escape(ctx.myBest.name)}）：</small>
-            <div class="mini best-five">${ctx.myBest.cards
-              .map((c) => card(c, holeSet.has(c) ? 'from-hole' : ''))
-              .join('')}</div>
-          </div>`
-        })()
+      ? `<div class="title-missed-compare">
+          <small>若未弃牌，你的牌型为${escape(ctx.myBest.name)}</small>
+          <div class="mini best-five">${bestCardsHtml(ctx.myBest)}</div>
+        </div>`
       : ''
   return `<div class="title-banner fx-${escape(rule.style.fx)}" style="${titleStyleVars(rule.style)}">
     <div class="title-fx-layer" aria-hidden="true"></div>
@@ -508,7 +503,7 @@ export function summary(g, me) {
       team: p.team,
       folded: p.folded,
       hole: show ? p.hole : [],
-      bestCards: best ? best.cards : [],
+      best,
       hand: p.folded ? '弃牌' : best ? best.name : show ? handName([...p.hole, ...g.board]) : '未亮牌',
       delta: roundChips(payout - p.paid),
     }
@@ -539,7 +534,7 @@ export function summary(g, me) {
         )
       )
       .join('')}
-    <p class="note">亮牌玩家展示其组成的最佳 5 张牌（金色边框为手牌）。红色为盈利，绿色为亏损。${
+    <p class="note">金框标出组成牌型的牌，高牌只标最大的一张。其余牌仍参与同牌型比较。红色为盈利，绿色为亏损。${
       g.breaker?.mode === 'unlimited'
         ? '当前为无限制模式，筹码可累计为负数。'
         : g.breaker?.mode === 'custom'
@@ -562,11 +557,8 @@ export function settlementOverlayHtml(g, seatIdx, room, verdict, { demo = false 
     g.result.showdown && leadWinner?.hole?.length === 2
       ? bestFive([...leadWinner.hole, ...g.board])
       : null
-  const winHoleSet = new Set(leadWinner?.hole || [])
   const winCardsHtml = winBest?.cards?.length
-    ? `<div class="mini best-five settle-win-cards">${winBest.cards
-        .map((c) => card(c, winHoleSet.has(c) ? 'from-hole' : ''))
-        .join('')}</div>`
+    ? `<div class="mini best-five settle-win-cards">${bestCardsHtml(winBest)}</div>`
     : ''
 
   const rows = ps.map((p, i) => {
@@ -581,7 +573,7 @@ export function settlementOverlayHtml(g, seatIdx, room, verdict, { demo = false 
       team: p.team,
       folded: p.folded,
       hole: show ? p.hole : [],
-      bestCards: best ? best.cards : [],
+      best,
       hand: p.folded ? '弃牌' : best ? best.name : show ? handName([...p.hole, ...g.board]) : '未亮牌',
       delta: roundChips(payout - p.paid),
     }

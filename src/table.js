@@ -234,6 +234,18 @@ function board(g, prevBoardCount = 0, anim = true) {
     }<i></i></div>`
 }
 
+// bestFive groups matching ranks first and puts kickers last.
+const highlightCounts = { 高牌: 1, 一对: 2, 两对: 4, 三条: 3, 四条: 4 }
+export function bestCardsHtml(best, animate = false) {
+  const count = best.cards.length === 5 ? highlightCounts[best.name] ?? 5 : 0
+  return best.cards
+    .map((c, i) => {
+      const mark = i < count ? 'hand-highlight' : ''
+      return card(c, animate ? `${mark} anim-flip d${i}` : mark)
+    })
+    .join('')
+}
+
 function results(g, me, isNewResult = false, anim = true) {
   const seatIdx = g.players.indexOf(me)
   const winners = [...new Set(g.result.pots.filter((v) => !v.refund).flatMap((v) => v.winners))]
@@ -244,16 +256,8 @@ function results(g, me, isNewResult = false, anim = true) {
       ? bestFive([...leadWinner.hole, ...g.board])
       : null
   const bestLabel = winBest ? winBest.name : '其余玩家弃牌'
-  const winHoleSet = new Set(leadWinner?.hole || [])
   const winnerCardsHtml = winBest?.cards?.length
-    ? `<div class="mini winner-cards" aria-label="赢家最佳五张牌">${winBest.cards
-        .map((c, idx) =>
-          card(
-            c,
-            `${winHoleSet.has(c) ? 'from-hole' : ''}${isNewResult && anim ? ` anim-flip d${Math.min(4, idx)}` : ''}`
-          )
-        )
-        .join('')}</div>`
+    ? `<div class="mini winner-cards" aria-label="赢家最佳五张牌">${bestCardsHtml(winBest, isNewResult && anim)}</div>`
     : ''
   const totalPot = pot(g)
   const delta = roundChips((g.result.payouts[seatIdx] || 0) - me.paid)

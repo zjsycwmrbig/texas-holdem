@@ -805,7 +805,7 @@ dialog:has(.walkthrough) {width:min(550px,96vw)}
 body.no-anim *,body.no-anim *::before,body.no-anim *::after {animation:none !important;transition:none !important}
 
 /* Best-5 card highlight & winner showcase */
-.playing.from-hole {box-shadow:0 0 0 2px #ffd36e,0 3px 10px #ffbf3f55}
+.playing.hand-highlight {background:linear-gradient(150deg,#fffdf4,#ffe9ac);box-shadow:0 0 0 2px #ffca55,0 3px 10px #ffbf3f55}
 .win-hand-badge {font-style:normal;display:inline-flex;align-items:center;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:750;color:#ffe69e;background:linear-gradient(135deg,#664112,#472b0c);border:1px solid #ffd26a80;vertical-align:1px}
 .winner-cards {justify-content:flex-start;margin-top:3px;gap:4px}
 .winner-cards .playing {font-size:21px}
