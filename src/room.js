@@ -1,5 +1,5 @@
 import { LanPeer } from './lib/lan-webrtc.js'
-import { view, validMove, normalizeBreaker } from './poker.js'
+import { view, validMove, normalizeBreaker, chipSettings } from './poker.js'
 import { pickRandomName, validTemplate } from './names.js'
 
 export const nickname = (s) =>
@@ -471,16 +471,20 @@ export class Room {
     this.graceTimers.set(uid, timer)
   }
 
-  setChipRules({ buyIn, buyInMode, bb, breaker }) {
+  setChipRules({ buyIn, buyInMode, bb, breaker, autoBlind, preset }) {
     this.chipRules = {
       buyIn: Number.isFinite(buyIn) ? buyIn : 2000,
       buyInMode: buyInMode === 'total' ? 'total' : 'each',
       bb: Number.isFinite(bb) ? bb : 20,
       breaker: normalizeBreaker(breaker),
+      ...(autoBlind ? { autoBlind: true } : {}),
+      ...(['lose100', 'soft', 'guard', 'aa'].includes(preset) ? { preset } : {}),
     }
   }
 
   lobbyState() {
+    const { bb, breaker } = chipSettings(this.roster.length, this.chipRules)
+    Object.assign(this.chipRules, { bb, breaker })
     return {
       type: 'lobby', rev: this.rev, roster: this.roster, teams: this.teams,
       tracker: this.tracker, burn: this.burn, continuous: this.continuous,

@@ -1,5 +1,5 @@
 import { RepoStorage, resolveRepoId } from './lib/repo-storage.js'
-import { deal, act, nextHand, roundChips, normalizeBreaker, toCents, startingStacks } from './poker.js'
+import { deal, act, nextHand, roundChips, normalizeBreaker, toCents, startingStacks, chipSettings } from './poker.js'
 import { localMove, remoteMove, settings, styles } from './ai.js'
 import { Room, nickname, turn } from './room.js'
 import { normalizeBrokerUrl } from './lib/lan-webrtc.js'
@@ -59,6 +59,7 @@ let options = {
   style: '多种风格',
   mode: 'local',
   bb: 20,
+  autoBlind: true,
   buyIn: 2000,
   buyInMode: 'each',
   teams: false,
@@ -513,20 +514,28 @@ function chipDraft() {
   const size = room ? room.roster.length : Number($('size').value)
   const buyInMode = dialog.querySelector('[data-do="buyInMode"][aria-pressed="true"]').dataset.mode
   const buyIn = roundChips($('buyIn').valueAsNumber)
-  return { size, buyInMode, buyIn }
+  return { size, buyInMode, buyIn, autoBlind: $('autoBlind').checked, preset: $('breakerPresets').dataset.selected }
 }
-function ratioBase({ size, buyInMode, buyIn } = chipDraft()) {
-  if (buyIn) return Math.abs(buyIn) / (buyInMode === 'total' ? size : 1)
-  const bb = Math.abs(Number($('blind')?.value) || 0)
-  return bb > 0 ? roundChips(bb * 100) : 2000
+function draftSettings(draft = chipDraft()) {
+  return chipSettings(draft.size, { ...draft, bb: roundChips($('blind').valueAsNumber) })
 }
-function ratioNote() {
-  const { size, buyInMode, buyIn } = chipDraft()
+function ratioNote(editing = '') {
+  const draft = chipDraft()
+  const { size, buyInMode, buyIn, autoBlind, preset } = draft
+  const { bb, base, breaker } = draftSettings(draft)
+  if (autoBlind && Number.isFinite(bb)) $('blind').value = bb
+  if (editing !== 'smallBlind') $('smallBlind').value = bb >= 0.02 ? roundChips(bb / 2) : ''
+  if (preset && Number.isFinite(base)) {
+    $('maxLoss').value = breaker.maxLoss || ''
+    $('maxWin').value = breaker.maxWin || ''
+  }
+  const selected = preset || $('breakerMode').value
+  for (const el of $('breakerPresets').children)
+    el.setAttribute('aria-pressed', String(el.dataset.preset === selected))
   $('buyInPreview').textContent = Number.isFinite(buyIn)
     ? buyInSummary(size, { buyIn, buyInMode })
     : '请填写初始筹码'
   const label = buyIn ? '人均筹码绝对值' : '100 倍大盲'
-  const base = ratioBase({ size, buyInMode, buyIn })
   for (const [inputId, hintId] of [
     ['maxLoss', 'maxLossRatio'],
     ['maxWin', 'maxWinRatio'],
@@ -535,7 +544,8 @@ function ratioNote() {
     const input = $(inputId)
     if (!hint || !input) continue
     const val = Number(input.value)
-    if (!input.value || !Number.isFinite(val) || val <= 0) {
+    if (!Number.isFinite(base) || base <= 0) hint.textContent = ''
+    else if (!input.value || !Number.isFinite(val) || val <= 0) {
       hint.textContent = '不限'
     } else {
       const pct = Math.round((val / base) * 1000) / 10
@@ -571,7 +581,7 @@ function sourceNote() {
         (config ? '已配置接口，每次行动可能产生费用。' : '请先在 AI 设置中配置接口。')
 }
 function readRules() {
-  const { size, buyIn, buyInMode } = chipDraft()
+  const { size, buyIn, buyInMode, autoBlind, preset } = chipDraft()
   const rawBb = Number($('blind')?.value)
   if (!Number.isFinite(buyIn)) throw Error('请填写有效的初始筹码')
   if (!Number.isFinite(rawBb) || toCents(rawBb) < 2) throw Error('大盲注至少为 0.02')
@@ -586,7 +596,7 @@ function readRules() {
   const bb = roundChips(rawBb)
   if (breaker.mode === 'zero' && startingStacks(size, buyIn, buyInMode).some((n) => n <= 0))
     throw Error('常规模式下每人至少需要 0.01 筹码，使用 0 或负数请切换为无限制或保护熔断')
-  return { buyIn, buyInMode, bb, breaker }
+  return { buyIn, buyInMode, bb, breaker, autoBlind, preset }
 }
 function readSetup() {
   const rules = readRules()
@@ -661,9 +671,11 @@ function updateLobbyStatus() {
 }
 function syncDraftLobbyRules(publish = false) {
   if (panel !== 'lobby' || !room?.host || !$('buyIn')) return
-  const { buyIn, buyInMode } = chipDraft()
+  const { buyIn, buyInMode, autoBlind, preset } = chipDraft()
   const rawBb = $('blind').valueAsNumber
   options.buyInMode = buyInMode
+  options.autoBlind = autoBlind
+  options.preset = preset
   if (Number.isFinite(buyIn)) options.buyIn = buyIn
   if (Number.isFinite(rawBb) && toCents(rawBb) >= 2) options.bb = roundChips(rawBb)
   options.breaker = normalizeBreaker({
@@ -1042,31 +1054,20 @@ const commands = {
     const input = $(target)
     if (!input) return
     const pct = Number(button.dataset.pct)
-    if (!pct) {
-      input.value = ''
-    } else {
-      const value = roundChips((ratioBase() * pct) / 100)
-      input.value = target === 'blind' ? Math.max(0.02, value) : value
-    }
+    $('breakerPresets').dataset.selected = ''
+    const { base } = draftSettings()
+    input.value = pct && Number.isFinite(base) ? Math.max(0.01, roundChips((base * pct) / 100)) : ''
     ratioNote()
     syncDraftLobbyRules(true)
   },
   breakerPreset: (_, button) => {
     const modeEl = $('breakerMode')
     if (!modeEl) return
-    const base = ratioBase()
-    const map = {
-      zero: ['zero', '', ''],
-      unlimited: ['unlimited', '', ''],
-      lose100: ['custom', roundChips(base), ''],
-      soft: ['custom', roundChips(base * 0.5), roundChips(base)],
-      guard: ['custom', roundChips(base), roundChips(base * 2)],
-    }
-    const cfg = map[button.dataset.preset]
-    if (!cfg) return
-    modeEl.value = cfg[0]
-    if ($('maxLoss')) $('maxLoss').value = cfg[1]
-    if ($('maxWin')) $('maxWin').value = cfg[2]
+    const key = button.dataset.preset
+    const custom = !['zero', 'unlimited'].includes(key)
+    modeEl.value = custom ? 'custom' : key
+    $('breakerPresets').dataset.selected = custom ? key : ''
+    if (!custom) $('maxLoss').value = $('maxWin').value = ''
     breakerNote()
     syncDraftLobbyRules(true)
   },
@@ -1270,16 +1271,26 @@ document.addEventListener('input', (e) => {
     }
   }
   if (e.target.id === 'range') setAmount(game, Number(e.target.value))
-  if (['buyIn', 'maxLoss', 'maxWin', 'blind'].includes(e.target.id)) {
-    ratioNote()
+  const id = e.target.id
+  if (['buyIn', 'maxLoss', 'maxWin', 'blind', 'smallBlind'].includes(id)) {
+    if (id === 'blind' || id === 'smallBlind') $('autoBlind').checked = false
+    if (id === 'smallBlind') {
+      const sb = roundChips(e.target.valueAsNumber)
+      $('blind').value = Number.isFinite(sb) ? roundChips(sb * 2) : ''
+    }
+    if (id === 'maxLoss' || id === 'maxWin') $('breakerPresets').dataset.selected = ''
+    ratioNote(id)
     syncDraftLobbyRules()
   }
 })
 document.addEventListener('change', async (e) => {
   if (e.target.id === 'source') sourceNote()
-  if (e.target.id === 'size') ratioNote()
-  if (e.target.id === 'breakerMode') breakerNote()
-  if (['buyIn', 'maxLoss', 'maxWin', 'blind', 'breakerMode'].includes(e.target.id)) syncDraftLobbyRules(true)
+  if (['size', 'autoBlind', 'smallBlind', 'blind'].includes(e.target.id)) ratioNote()
+  if (e.target.id === 'breakerMode') {
+    $('breakerPresets').dataset.selected = ''
+    breakerNote()
+  }
+  if (['buyIn', 'maxLoss', 'maxWin', 'blind', 'smallBlind', 'autoBlind', 'breakerMode'].includes(e.target.id)) syncDraftLobbyRules(true)
   if (room?.host && !room.game && ['group', 'continuous', 'tracker', 'burn'].includes(e.target.id)) {
     room[e.target.id === 'group' ? 'teams' : e.target.id] = e.target.checked
     room.sync()

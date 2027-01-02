@@ -38,7 +38,7 @@ function quickPct(targetId, entries) {
     .join('')
 }
 
-function breakerFields(breaker = { mode: 'zero', maxLoss: 0, maxWin: 0 }) {
+function breakerFields(breaker = { mode: 'zero', maxLoss: 0, maxWin: 0 }, preset = '') {
   const mode = breaker.mode || 'zero'
   const presets = [
     ['zero', '常规到 0'],
@@ -46,6 +46,7 @@ function breakerFields(breaker = { mode: 'zero', maxLoss: 0, maxWin: 0 }) {
     ['lose100', '输光即停'],
     ['soft', '温和局'],
     ['guard', '保护局'],
+    ['aa', '德州 AA 制'],
   ]
   const pctList = [
     [25, '25%'],
@@ -55,7 +56,7 @@ function breakerFields(breaker = { mode: 'zero', maxLoss: 0, maxWin: 0 }) {
     [0, '不限'],
   ]
   return `<div class="breaker-box">
-    <div class="preset-row">${presets
+    <div class="preset-row" id="breakerPresets" data-selected="${escape(preset)}">${presets
       .map(
         ([key, label]) =>
           `<button type="button" class="chip-pick preset-chip" data-do="breakerPreset" data-preset="${key}">${label}</button>`
@@ -108,7 +109,7 @@ export function buyInSummary(size, { buyIn, buyInMode }) {
   return `${size} 人 · ${split} · 合计 ${num(total)}`
 }
 
-function chipFields(size, { buyIn, buyInMode, bb }) {
+function chipFields(size, { buyIn, buyInMode, bb, autoBlind }) {
   const total = buyInMode === 'total'
   return `<div class="chip-heading">初始筹码
     <div class="buy-in-switch" role="group" aria-label="初始筹码分配方式">
@@ -116,21 +117,25 @@ function chipFields(size, { buyIn, buyInMode, bb }) {
       <button type="button" data-do="buyInMode" data-mode="total" aria-pressed="${total}">总额均分</button>
     </div>
   </div>
-  <div class="fields chip-fields">
-    <label><span id="buyInLabel">${total ? '筹码总额' : '每人筹码'}</span>
-      <input id="buyIn" type="number" step="0.01" value="${buyIn}" aria-describedby="buyInPreview">
-    </label>
-    <label>大盲注（小盲为一半）
-      <input id="blind" type="number" step="any" min="0.02" value="${bb}" placeholder="如 0.2、1、20">
-    </label>
+  <label><span id="buyInLabel">${total ? '筹码总额' : '每人筹码'}</span>
+    <input id="buyIn" type="number" step="0.01" value="${buyIn}" aria-describedby="buyInPreview">
+  </label>
+  <output id="buyInPreview" for="buyIn size">${buyInSummary(size, { buyIn, buyInMode })}</output>
+  <div class="chip-heading">盲注
+    <label class="toggle"><input id="autoBlind" type="checkbox" ${autoBlind ? 'checked' : ''}>自动 · 人均的 1%</label>
   </div>
-  <output id="buyInPreview" for="buyIn size">${buyInSummary(size, { buyIn, buyInMode })}</output>`
+  <div class="fields chip-fields">
+    <label>小盲注<input id="smallBlind" type="number" step="0.01" min="0.01" value="${roundChips(bb / 2)}"></label>
+    <label>大盲注<input id="blind" type="number" step="0.01" min="0.02" value="${bb}"></label>
+  </div>`
 }
 
 export function setup({
   size,
   style,
   bb,
+  autoBlind,
+  preset,
   buyIn = 2000,
   buyInMode = 'each',
   mode,
@@ -161,8 +166,8 @@ export function setup({
     )}</select></label>
     <label>AI 名字模板<select id="nameTemplate">${options(TEMPLATE_OPTIONS, nameTemplate)}</select></label>
   </div>
-  ${chipFields(size, { buyIn, buyInMode, bb })}
-  ${breakerFields(breaker)}
+  ${chipFields(size, { buyIn, buyInMode, bb, autoBlind })}
+  ${breakerFields(breaker, preset)}
   <label class="toggle"><input type="checkbox" id="teams" ${
     teams ? 'checked' : ''
   }>分队计分（4 人或 6 人）</label>
@@ -396,7 +401,7 @@ export function lobby(room, connected, rules = { buyIn: 2000, bb: 20, breaker: {
     ${
       host
         ? `${chipFields(roster.length, rules)}
-          ${breakerFields(rules.breaker)}`
+          ${breakerFields(rules.breaker, rules.preset)}`
         : `<p class="note">${rules.buyInMode === 'total' ? '总额均分' : '按人设置'} · ${buyInSummary(roster.length, rules)}<br>
             盲注 ${num(roundChips(rules.bb / 2))} / ${num(rules.bb)}，${bText}。</p>`
     }

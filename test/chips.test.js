@@ -1,12 +1,41 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { act, deal, nextHand, startingStacks, toCents, view } from '../src/poker.js'
+import { act, chipSettings, deal, nextHand, startingStacks, toCents, view } from '../src/poker.js'
 import { stackTone } from '../src/table.js'
 import { buyInSummary } from '../src/dialogs.js'
 import { Room } from '../src/room.js'
 
 const roster = (n) => Array.from({ length: n }, (_, id) => ({ id, kind: 'human' }))
 const total = { buyInMode: 'total', buyIn: -100, breaker: { mode: 'unlimited' } }
+
+test('auto blinds use 1% of the absolute average with a 1/2 minimum and allow manual decimals', () => {
+  for (const buyIn of [-100, 0, 0.01, 150, 200]) {
+    const rules = chipSettings(2, { autoBlind: true, buyIn, preset: 'aa' })
+    const g = deal(roster(2), { ...rules, buyIn })
+    assert.equal(g.bb, 2)
+    assert.equal(g.history[0].amount, Math.min(1, Math.abs(buyIn) || 1))
+    assert.equal(g.breaker.maxWin, Math.abs(buyIn) || 200)
+  }
+  assert.equal(chipSettings(4, { autoBlind: true, buyIn: 2000 }).bb, 20)
+  assert.equal(chipSettings(4, { autoBlind: true, buyIn: -350.5 }).bb, 3.51)
+  assert.equal(chipSettings(4, { autoBlind: false, buyIn: -350.5, bb: 0.2 }).bb, 0.2)
+})
+
+test('AA caps and automatic blinds follow roster changes until manually overridden', () => {
+  const host = new Room({ repoId: 'test/aa', update() {} })
+  host.setChipRules({ ...total, buyIn: -3000, autoBlind: true, preset: 'aa' })
+  for (const size of [2, 3, 6, 2]) {
+    host.roster = roster(size)
+    const rules = host.lobbyState().chipRules
+    assert.equal(rules.bb, 30 / size)
+    assert.deepEqual(rules.breaker, { mode: 'custom', maxLoss: 3000 / size, maxWin: 3000 / size })
+  }
+  const manual = { ...total, bb: 7, breaker: { mode: 'custom', maxLoss: 33, maxWin: 77 } }
+  host.setChipRules(manual)
+  host.roster = roster(5)
+  assert.deepEqual(host.lobbyState().chipRules, manual)
+  host.close()
+})
 
 test('per-player default and exact total split at cent precision for all table sizes', () => {
   assert.deepEqual(startingStacks(3, 10.5), [10.5, 10.5, 10.5])

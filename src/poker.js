@@ -26,6 +26,20 @@ export function normalizeBreaker(breaker) {
   return { mode, maxLoss, maxWin }
 }
 
+// Resolve table settings before broadcasting the lobby, even when only the roster changed.
+export function chipSettings(size, { buyIn, buyInMode, bb, autoBlind, preset, breaker }) {
+  const share = Math.abs(toCents(buyIn)) / (buyInMode === 'total' ? Math.max(1, size) : 1)
+  if (autoBlind) bb = Math.max(2, fromCents(share / 100))
+  const base = share ? share / 100 : bb * 100
+  const ratios = { lose100: [1, 0], soft: [0.5, 1], guard: [1, 2], aa: [1, 1] }
+  if (Object.hasOwn(ratios, preset)) {
+    const [loss, win] = ratios[preset]
+    const limit = (ratio) => ratio ? Math.max(0.01, roundChips(base * ratio)) : 0
+    breaker = { mode: 'custom', maxLoss: limit(loss), maxWin: limit(win) }
+  }
+  return { bb, base, breaker: normalizeBreaker(breaker) }
+}
+
 export function available(g, p) {
   const b = g.breaker || { mode: 'zero', maxLoss: 0, maxWin: 0 }
   if (b.mode === 'zero') return Math.max(0, roundChips(p.stack))

@@ -789,6 +789,7 @@ dialog:has(.walkthrough) {width:min(550px,96vw)}
 
 /* Setup quick-pick chips & breaker box */
 .chip-heading {display:flex;align-items:center;justify-content:space-between;margin-top:18px;font-weight:600}
+.chip-heading .toggle {margin:0;font-size:13px;font-weight:500}
 .buy-in-switch {display:flex;gap:2px;padding:3px;border-radius:10px;background:#100f1b;border:1px solid var(--line)}
 .buy-in-switch button {padding:7px 14px;border-radius:7px;font-size:13px;color:#b3aecb}
 .buy-in-switch button[aria-pressed=true] {color:white;background:#6945ce}
@@ -813,9 +814,10 @@ dialog:has(.walkthrough) {width:min(550px,96vw)}
 .me-tag {display:inline-flex;align-items:center;font-weight:700;font-style:normal;font-size:10px;line-height:1.4;border-radius:4px;color:#ffd485;background:#ffd48522;padding:0 4px;margin-left:4px;flex-shrink:0}
 .member-name {display:inline-flex;align-items:center;min-width:0;max-width:8.5em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .row-name {display:inline-flex;align-items:center;gap:2px}
-.preset-row {display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
-.preset-chip {height:27px;padding:0 10px;font-size:12px;background:#2e2847;border-color:#9e84e645;color:#e6ddff}
+.preset-row {display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:10px}
+.preset-chip {height:34px;padding:0 2px;font-size:12px;background:#2e2847;border-color:#9e84e645;color:#e6ddff}
 .preset-chip:hover {background:#43366a}
+.preset-chip[aria-pressed=true] {background:#6945ce;color:white;border-color:#bba4ff}
 .ratio-hint {font-size:11px;color:#a9a2c4;min-height:14px}
 
 
