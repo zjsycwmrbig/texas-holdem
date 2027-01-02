@@ -821,7 +821,7 @@ dialog:has(.walkthrough) {width:min(550px,96vw)}
 .preset-row {display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:10px}
 .preset-chip {height:34px;padding:0 2px;font-size:12px;background:#2e2847;border-color:#9e84e645;color:#e6ddff}
 .preset-chip:hover {background:#43366a}
-.preset-chip[aria-pressed=true] {background:#6945ce;color:white;border-color:#bba4ff}
+.preset-chip[aria-pressed=true],.chip-pick[aria-pressed=true] {background:#6945ce;color:white;border-color:#bba4ff}
 .ratio-hint {font-size:11px;color:#a9a2c4;min-height:14px}
 
 

@@ -34,6 +34,22 @@ test('AA caps and automatic blinds follow roster changes until manually overridd
   host.setChipRules(manual)
   host.roster = roster(5)
   assert.deepEqual(host.lobbyState().chipRules, manual)
+
+  // Bound per-field percentages (e.g. clicking 100% / 50%) stay tied to per-person chips across roster changes.
+  host.setChipRules({
+    ...total,
+    buyIn: -2000,
+    bb: 20,
+    breaker: { mode: 'custom', maxLoss: 2000, maxWin: 1000 },
+    maxLossPct: 100,
+    maxWinPct: 50,
+  })
+  for (const size of [1, 2, 4, 5]) {
+    host.roster = roster(size)
+    const rules = host.lobbyState().chipRules
+    assert.equal(rules.breaker.maxLoss, 2000 / size)
+    assert.equal(rules.breaker.maxWin, 1000 / size)
+  }
   host.close()
 })
 

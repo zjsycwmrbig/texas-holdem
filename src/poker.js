@@ -26,17 +26,30 @@ export function normalizeBreaker(breaker) {
 }
 
 // Resolve table settings before broadcasting the lobby, even when only the roster changed.
-export function chipSettings(size, { buyIn, buyInMode, bb, autoBlind, preset, breaker }) {
+export function chipSettings(
+  size,
+  { buyIn, buyInMode, bb, autoBlind, preset, breaker, maxLossPct = null, maxWinPct = null }
+) {
   const share = Math.abs(toCents(buyIn)) / (buyInMode === 'total' ? Math.max(1, size) : 1)
   if (autoBlind) bb = Math.max(2, fromCents(share / 100))
   const base = share ? share / 100 : bb * 100
-  const ratios = { lose100: [1, 0], soft: [0.5, 1], guard: [1, 2], aa: [1, 1] }
+  const ratios = { lose100: [100, 0], soft: [50, 100], guard: [100, 200], aa: [100, 100] }
+  const limit = (pct) => (pct > 0 ? Math.max(0.01, roundChips((base * pct) / 100)) : 0)
+  const lossPct = typeof maxLossPct === 'number' && Number.isFinite(maxLossPct) && maxLossPct >= 0 ? maxLossPct : null
+  const winPct = typeof maxWinPct === 'number' && Number.isFinite(maxWinPct) && maxWinPct >= 0 ? maxWinPct : null
   if (Object.hasOwn(ratios, preset)) {
-    const [loss, win] = ratios[preset]
-    const limit = (ratio) => ratio ? Math.max(0.01, roundChips(base * ratio)) : 0
-    breaker = { mode: 'custom', maxLoss: limit(loss), maxWin: limit(win) }
+    const [lp, wp] = ratios[preset]
+    breaker = { mode: 'custom', maxLoss: limit(lp), maxWin: limit(wp) }
+    return { bb, base, breaker: normalizeBreaker(breaker), maxLossPct: lp, maxWinPct: wp }
   }
-  return { bb, base, breaker: normalizeBreaker(breaker) }
+  if (breaker?.mode === 'custom' && (lossPct !== null || winPct !== null)) {
+    breaker = {
+      mode: 'custom',
+      maxLoss: lossPct !== null ? limit(lossPct) : breaker.maxLoss,
+      maxWin: winPct !== null ? limit(winPct) : breaker.maxWin,
+    }
+  }
+  return { bb, base, breaker: normalizeBreaker(breaker), maxLossPct: lossPct, maxWinPct: winPct }
 }
 
 export function available(g, p) {

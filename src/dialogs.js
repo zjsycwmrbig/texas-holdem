@@ -39,7 +39,11 @@ function quickPct(targetId, entries) {
     .join('')
 }
 
-function breakerFields(breaker = { mode: 'zero', maxLoss: 0, maxWin: 0 }, preset = '') {
+function breakerFields(
+  breaker = { mode: 'zero', maxLoss: 0, maxWin: 0 },
+  preset = '',
+  { maxLossPct = null, maxWinPct = null } = {}
+) {
   const mode = breaker.mode || 'zero'
   const presets = [
     ['zero', '常规到 0'],
@@ -56,6 +60,8 @@ function breakerFields(breaker = { mode: 'zero', maxLoss: 0, maxWin: 0 }, preset
     [200, '200%'],
     [0, '不限'],
   ]
+  const lossAttr = typeof maxLossPct === 'number' && Number.isFinite(maxLossPct) ? String(maxLossPct) : ''
+  const winAttr = typeof maxWinPct === 'number' && Number.isFinite(maxWinPct) ? String(maxWinPct) : ''
   return `<div class="breaker-box">
     <div class="preset-row" id="breakerPresets" data-selected="${escape(preset)}">${presets
       .map(
@@ -72,15 +78,15 @@ function breakerFields(breaker = { mode: 'zero', maxLoss: 0, maxWin: 0 }, preset
       mode
     )}</select></label>
     <div id="breakerCustom" class="fields" ${mode === 'custom' ? '' : 'hidden'}>
-      <label>单人最多输（止损）
-        <input id="maxLoss" type="number" step="any" min="0" value="${
+      <label>单人最多输（按人均%）
+        <input id="maxLoss" type="number" step="any" min="0" data-pct="${lossAttr}" value="${
           breaker.maxLoss > 0 ? breaker.maxLoss : ''
         }" placeholder="留空或 0 不限">
         <div class="quick-picks">${quickPct('maxLoss', pctList)}</div>
         <small class="ratio-hint" id="maxLossRatio"></small>
       </label>
-      <label>单人最多赢（止盈）
-        <input id="maxWin" type="number" step="any" min="0" value="${
+      <label>单人最多赢（按人均%）
+        <input id="maxWin" type="number" step="any" min="0" data-pct="${winAttr}" value="${
           breaker.maxWin > 0 ? breaker.maxWin : ''
         }" placeholder="留空或 0 不限">
         <div class="quick-picks">${quickPct('maxWin', pctList)}</div>
@@ -137,6 +143,8 @@ export function setup({
   bb,
   autoBlind,
   preset,
+  maxLossPct = null,
+  maxWinPct = null,
   buyIn = 2000,
   buyInMode = 'each',
   mode,
@@ -168,7 +176,7 @@ export function setup({
     <label>AI 名字模板<select id="nameTemplate">${options(TEMPLATE_OPTIONS, nameTemplate)}</select></label>
   </div>
   ${chipFields(size, { buyIn, buyInMode, bb, autoBlind })}
-  ${breakerFields(breaker, preset)}
+  ${breakerFields(breaker, preset, { maxLossPct, maxWinPct })}
   <label class="toggle"><input type="checkbox" id="teams" ${
     teams ? 'checked' : ''
   }>分队计分（4 人或 6 人）</label>
@@ -402,7 +410,7 @@ export function lobby(room, connected, rules = { buyIn: 2000, bb: 20, breaker: {
     ${
       host
         ? `${chipFields(roster.length, rules)}
-          ${breakerFields(rules.breaker, rules.preset)}`
+          ${breakerFields(rules.breaker, rules.preset, rules)}`
         : `<p class="note">${rules.buyInMode === 'total' ? '总额均分' : '按人设置'} · ${buyInSummary(roster.length, rules)}<br>
             盲注 ${num(roundChips(rules.bb / 2))} / ${num(rules.bb)}，${bText}。</p>`
     }

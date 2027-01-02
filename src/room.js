@@ -471,7 +471,9 @@ export class Room {
     this.graceTimers.set(uid, timer)
   }
 
-  setChipRules({ buyIn, buyInMode, bb, breaker, autoBlind, preset }) {
+  setChipRules({ buyIn, buyInMode, bb, breaker, autoBlind, preset, maxLossPct, maxWinPct }) {
+    const hasLossPct = typeof maxLossPct === 'number' && Number.isFinite(maxLossPct) && maxLossPct >= 0
+    const hasWinPct = typeof maxWinPct === 'number' && Number.isFinite(maxWinPct) && maxWinPct >= 0
     this.chipRules = {
       buyIn: Number.isFinite(buyIn) ? buyIn : 2000,
       buyInMode: buyInMode === 'total' ? 'total' : 'each',
@@ -479,6 +481,8 @@ export class Room {
       breaker: normalizeBreaker(breaker),
       ...(autoBlind ? { autoBlind: true } : {}),
       ...(['lose100', 'soft', 'guard', 'aa'].includes(preset) ? { preset } : {}),
+      ...(hasLossPct ? { maxLossPct } : {}),
+      ...(hasWinPct ? { maxWinPct } : {}),
     }
   }
 
