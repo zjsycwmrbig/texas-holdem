@@ -764,8 +764,27 @@ dialog:has(.walkthrough) {width:min(550px,96vw)}
 
 /* Top bar & post-hand circuit breaker notices */
 .breaker-pill {color:#ffd485;font-weight:600}
-.breaker-alert {color:#ffb56b;font-size:12px;font-weight:600;margin-top:2px}
-.breaker-banner {background:linear-gradient(135deg,#472617,#2b1814);border:1px solid #ff944d66;color:#ffd0a6;border-radius:12px;padding:10px 14px;font-size:13px;line-height:1.65;margin-bottom:12px;font-weight:600}
+.hand-finished {color:#cdc6e6;font-size:14px;font-weight:650;margin-bottom:12px}
+.hand-notice {padding:16px 18px;margin-bottom:14px;border-radius:16px;background:linear-gradient(120deg,#5a291a,#301d20);border:1px solid #ff9c58;box-shadow:inset 4px 0 #ff9654;color:#ffe5ca;overflow-wrap:anywhere}
+.hand-notice strong {display:flex;gap:8px;align-items:center;font-size:clamp(20px,5vw,26px);font-weight:850;color:#ffbf80}
+.hand-notice div {display:grid;gap:4px;margin:9px 0;font-size:14px;line-height:1.5}
+.hand-notice small {display:block;color:#f6d3be;font-size:13px;line-height:1.6}
+.hand-notice.rebuy {background:linear-gradient(120deg,#41331f,#29212a);border-color:#eeb865;box-shadow:inset 4px 0 #eeb865}
+.hand-notice.rebuy strong {color:#ffda8c}
+:is(.settle-scroll,.dialog-body):has(>.hand-notice) .title-banner {animation:none;box-shadow:none;background:#201f30;border:1px solid var(--line);padding:12px}
+:is(.settle-scroll,.dialog-body):has(>.hand-notice) .title-fx-layer {display:none}
+:is(.settle-scroll,.dialog-body):has(>.hand-notice) .title-name {font-size:17px;text-shadow:none}
+:is(.settle-scroll,.dialog-body):has(>.hand-notice) .title-emblem {width:34px;height:34px;font-size:19px;box-shadow:none}
+#actions:has(>.hand-notice) {flex-direction:column;gap:8px;padding:10px 12px}
+#actions .hand-notice {display:flex;align-items:center;flex-wrap:wrap;gap:5px 18px;width:100%;padding:8px 12px;margin:0;border-radius:10px}
+#actions .hand-notice strong {font-size:16px}
+#actions .hand-notice div {display:flex;flex-wrap:wrap;gap:4px 16px;margin:0;font-size:13px}
+.end-breaker .end-buttons button {padding-inline:10px;font-size:13px}
+@media (max-width:740px) {
+  .hand-notice {padding:12px}
+  .end-breaker .end-buttons {grid-template-columns:repeat(3,minmax(0,1fr))}
+  .end-breaker .end-buttons button {padding-inline:2px;font-size:12px}
+}
 .end.end-breaker {box-shadow:inset 3px 0 0 #ff944d}
 
 /* Setup quick-pick chips & breaker box */
@@ -1034,6 +1053,7 @@ body.no-anim *,body.no-anim *::before,body.no-anim *::after {animation:none !imp
 .settle-top-btns {display:flex;align-items:center;gap:8px}
 .settle-skip-btn {height:32px;padding:0 13px;border-radius:999px;background:#352f4f;border:1px solid #a78bfa55;color:#efe9ff;font-size:12px;font-weight:700}
 .settle-skip-btn:hover {background:#483f6b}
+.done-anim .settle-skip-btn {display:none}
 .settle-scroll {overflow:auto;padding:16px 20px 10px;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#49435e transparent}
 .settle-spotlight {display:grid;gap:12px}
 .settle-winner-box {padding:13px 15px;border-radius:15px;background:linear-gradient(135deg,#272042,#1b182e);border:1px solid #a584ff38;display:grid;gap:10px}

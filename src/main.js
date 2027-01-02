@@ -240,8 +240,6 @@ function skipSettleOverlayAnim() {
   }
   clearTimeout(settleAnimTimer)
   el.classList.add('skipped', 'done-anim')
-  const btn = el.querySelector('.settle-skip-btn')
-  if (btn) btn.textContent = '关闭 ✕'
 }
 
 function openSettleOverlay(g, seatIdx, roomRef, verdict, { demo = false } = {}) {
@@ -254,15 +252,11 @@ function openSettleOverlay(g, seatIdx, roomRef, verdict, { demo = false } = {}) 
   el.hidden = false
   if (profile.anim === false && !demo) {
     el.classList.add('skipped', 'done-anim')
-    const btn = el.querySelector('.settle-skip-btn')
-    if (btn) btn.textContent = '关闭 ✕'
     return
   }
   settleAnimTimer = setTimeout(() => {
     if (!el.hidden) {
       el.classList.add('done-anim')
-      const btn = el.querySelector('.settle-skip-btn')
-      if (btn) btn.textContent = '关闭 ✕'
     }
   }, 1350)
 }
@@ -275,7 +269,7 @@ function maybeShowSettlement(g, seatIdx, verdict) {
   const key = `${room?.code || 'solo-' + sessionId}-${g.number}`
   if (overlayKey === key) return
   overlayKey = key
-  if (profile.anim === false) return
+  if (profile.anim === false && !g.result.triggers?.length) return
   if (dialog.open) hide()
   openSettleOverlay(g, seatIdx, room?.game ? room : null, verdict, { demo: false })
 }
@@ -882,7 +876,7 @@ const commands = {
     save()
     begin(true)
   },
-  result: () => show('result', '本手结算', summary(game, game.players[seat])),
+  result: () => show('result', '本手结算', summary(game, game.players[seat], room)),
   historyDetail: (i) => {
     const rec = matchHistory[i]
     if (rec) show('historyDetail', '历史对局详情', historyDetail(rec))
@@ -950,7 +944,7 @@ const commands = {
   closeSettle: () => closeSettleOverlay(),
   openResultFromOverlay: () => {
     closeSettleOverlay()
-    if (game?.result) show('result', '本手结算', summary(game, game.players[seat]))
+    if (game?.result) commands.result()
   },
   nextFromOverlay: () => {
     closeSettleOverlay()

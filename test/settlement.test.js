@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { act, bestFive, deal, legal } from '../src/poker.js'
-import { bestCardsHtml } from '../src/table.js'
+import { bestCardsHtml, settlementNotice } from '../src/table.js'
 import { historyDetail, settlementOverlayHtml, summary } from '../src/dialogs.js'
 import { buildRecord } from '../src/history.js'
 import { evaluateTitle } from '../src/titles.js'
@@ -38,6 +38,37 @@ function headsUp() {
   g.cards = ['7s', 'Qh', '9s', '2d', 'Tc', 'Qc', '5c', '9h']
   return g
 }
+
+test('stop loss and win cap appear before awards, with guest-specific next steps', () => {
+  const g = headsUp()
+  g.breaker = { mode: 'custom', maxWin: 10, maxLoss: 10 }
+  act(g, 0, { type: 'fold' })
+  const guest = { host: false }
+  for (const html of [
+    settlementOverlayHtml(g, 1, guest, evaluateTitle(g, 1)),
+    summary(g, g.players[1], guest),
+  ]) {
+    assert.match(html, /触发熔断 · 牌局暂停/)
+    assert.match(html, /甲<\/b> 累计净亏 10 · 止损线 10/)
+    assert.match(html, /乙（你）<\/b> 累计净赢 10 · 止盈线 10/)
+    assert.ok(html.indexOf('等待房主操作') < html.indexOf('title-banner'))
+    assert.doesNotMatch(html, /data-do="next/)
+  }
+  const host = settlementOverlayHtml(g, 0, { host: true }, evaluateTitle(g, 0))
+  assert.match(host, /重置并继续/)
+  assert.doesNotMatch(host, /等待房主|data-do="nextFromOverlay"/)
+})
+
+test('automatic chip refill and ordinary hand endings never announce a stopped game', () => {
+  const g = headsUp()
+  act(g, 0, { type: 'fold' })
+  assert.match(settlementNotice(g, 0), /本手结束 · 其余玩家弃牌/)
+  g.players[0].stack = 0
+  const html = summary(g, g.players[0])
+  assert.match(html, /筹码归零 · 本手结束/)
+  assert.match(html, /自动补至 2,000/)
+  assert.doesNotMatch(html, /牌局暂停/)
+})
 
 test('two pairs on the board get four highlights per player even when a hole card wins the pot', () => {
   const g = headsUp()

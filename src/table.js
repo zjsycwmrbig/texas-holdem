@@ -277,6 +277,33 @@ export function bestCardsHtml(best, animate = false) {
     .join('')
 }
 
+export function settlementNotice(g, seat, guest = false, compact = false) {
+  const triggers = g.result.triggers || []
+  const rebuy = g.breaker?.mode === 'zero' ? g.players.filter((p) => toCents(p.stack) === 0) : []
+  const reason = g.result.showdown ? '摊牌比牌' : '其余玩家弃牌'
+  if (!triggers.length && !rebuy.length)
+    return compact ? '' : `<div class="hand-finished">本手结束 · ${reason}</div>`
+
+  const name = (p) => who(p) + (g.players[seat] === p ? '（你）' : '')
+  const stopped = triggers.length > 0
+  const heading = stopped ? '触发熔断 · 牌局暂停' : '筹码归零 · 本手结束'
+  const lines = stopped
+    ? triggers.map(({ seat: i, type, limit }) => {
+        const player = g.players[i]
+        const loss = type === 'loss'
+        return `<span><b>${name(player)}</b> 累计净${loss ? '亏' : '赢'} ${num(Math.abs(player.net))} · ${loss ? '止损' : '止盈'}线 ${num(limit)}</span>`
+      })
+    : rebuy.map((p) => `<span><b>${name(p)}</b> 下手自动补至 ${num(p.initialStack)}</span>`)
+  const note = stopped
+    ? `${guest ? '等待房主操作。' : ''}继续时仅恢复触线玩家的开局筹码，并将其累计盈亏清零。`
+    : '累计盈亏保留，可继续下一手。'
+  return `<section class="hand-notice ${stopped ? 'stopped' : 'rebuy'}" role="${stopped ? 'alert' : 'status'}">
+    <strong>${icon(stopped ? 'info' : 'reload', 22)}${heading}</strong>
+    <div>${lines.join('')}</div>
+    ${compact ? '' : `<small>${reason}。${note}</small>`}
+  </section>`
+}
+
 function results(g, me, isNewResult = false, anim = true) {
   const seatIdx = g.players.indexOf(me)
   const winners = [...new Set(g.result.pots.filter((v) => !v.refund).flatMap((v) => v.winners))]
@@ -302,15 +329,6 @@ function results(g, me, isNewResult = false, anim = true) {
   const missedNote = titleEval?.ctx?.missedWin
     ? `<span class="missed-win-note">⚠️ 错失好局：若未弃牌，你的 ${escape(titleEval.ctx.myBest?.name || '')} 本可获胜</span>`
     : ''
-  const triggers = g.result.triggers || []
-  const triggerNote = triggers.length
-    ? `<span class="breaker-alert">熔断触发：${triggers
-        .map(
-          (t) =>
-            `${who(g.players[t.seat], me)}${t.type === 'loss' ? '达最大亏损' : '达最大盈利'} ${num(t.limit)}`
-        )
-        .join('；')}</span>`
-    : ''
   return `<div class="result-pnl ${tone} tier-${tier}">
       <span class="pnl-label">${verdict}</span>
       <strong class="pnl-value">${signed(delta)}</strong>
@@ -325,7 +343,6 @@ function results(g, me, isNewResult = false, anim = true) {
       <span>${winBest ? `底池 ${num(totalPot)} · 最佳 5 张牌` : `${bestLabel} · 底池 ${num(totalPot)}`}</span>
       ${winnerCardsHtml}
       ${missedNote}
-      ${triggerNote}
     </div>`
 }
 
@@ -344,7 +361,7 @@ function controls(g, seat, room, isNewResult = false, anim = true) {
     const delta = roundChips((g.result.payouts[seat] || 0) - me.paid)
     const tone = deltaTone(delta)
     const triggered = (g.result.triggers || []).length > 0
-    return `<div class="end end-${tone}${triggered ? ' end-breaker' : ''}${
+    return `${settlementNotice(g, seat, guest, true)}<div class="end end-${tone}${triggered ? ' end-breaker' : ''}${
       isNewResult && anim ? ' anim-end' : ''
     }">${results(g, me, isNewResult, anim)}
     <div class="end-buttons">
@@ -353,7 +370,7 @@ function controls(g, seat, room, isNewResult = false, anim = true) {
         guest
           ? '<span>等待房主操作</span>'
           : triggered
-          ? '<button class="secondary" data-do="nextReset">重置触线继续</button><button class="primary" data-do="setup">重新开局</button>'
+          ? `<button class="secondary" data-do="${room ? 'leave' : 'setup'}">${room ? '解散房间' : '重新开局'}</button><button class="primary" data-do="nextReset">重置并继续</button>`
           : '<button class="primary" data-do="next">下一手 ' + icon('right', 16) + '</button>'
       }
     </div></div>`

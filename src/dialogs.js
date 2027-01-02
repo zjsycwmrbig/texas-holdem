@@ -1,6 +1,6 @@
 import { icon, card } from './art.js'
 import { pixelAvatar, FEATURED_AVATARS } from './pixel.js'
-import { escape, signed, team, scores, num, who, meTag, deltaTone, stackTone, deltaScale, breakerSummary, bestCardsHtml } from './table.js'
+import { escape, signed, team, scores, num, who, meTag, deltaTone, stackTone, deltaScale, breakerSummary, bestCardsHtml, settlementNotice } from './table.js'
 import { official, defaultModel, styles } from './ai.js'
 import { bestFive, handName, pot, roundChips, toCents, startingStacks } from './poker.js'
 import { TEMPLATE_OPTIONS } from './names.js'
@@ -63,7 +63,7 @@ function breakerFields(breaker = { mode: 'zero', maxLoss: 0, maxWin: 0 }) {
       .join('')}</div>
     <label>熔断模式<select id="breakerMode">${options(
       [
-        ['zero', '常规模式（到 0 熔断）'],
+        ['zero', '常规模式（归零自动补齐）'],
         ['unlimited', '无限制（筹码可为负数）'],
         ['custom', '保护熔断（限损 / 限赢）'],
       ],
@@ -324,7 +324,7 @@ export function friendsPage(name, code, local, template = 'normal', netConfig = 
 
 export function lobby(room, connected, rules = { buyIn: 2000, bb: 20, breaker: { mode: 'zero', maxLoss: 0, maxWin: 0 } }) {
   const { roster, host, teams, code } = room
-  const bText = breakerSummary(rules.breaker) || '常规（到 0 熔断）'
+  const bText = breakerSummary(rules.breaker) || '常规（归零自动补齐）'
   const mine = roster.find((p) => p.id === room.id)
   const myName = mine?.name || room.name || '玩家'
   const myAvatarKey = mine?.avatarKey || room.avatarKey || ''
@@ -519,7 +519,7 @@ export function titleBannerHtml(verdict) {
   </div>`
 }
 
-export function summary(g, me) {
+export function summary(g, me, room = null) {
   const ps = g.players
   const meIdx = ps.indexOf(me)
   const totalPot = pot(g)
@@ -544,20 +544,9 @@ export function summary(g, me) {
     }
   })
   const maxDelta = Math.max(totalPot, ...rows.map((r) => Math.abs(r.delta)), 0.01)
-  const triggers = g.result.triggers || []
-  const triggerBox = triggers.length
-    ? `<div class="breaker-banner">${triggers
-        .map(
-          (t) =>
-            `${who(ps[t.seat], me)} ${
-              t.type === 'loss' ? '已达最大亏损 ' + num(t.limit) + '（止损熔断）' : '已达最大盈利 ' + num(t.limit) + '（止盈熔断）'
-            }`
-        )
-        .join('<br>')}</div>`
-    : ''
-  return `${titleBannerHtml(verdict)}
+  return `${settlementNotice(g, meIdx, !!room && !room.host)}
+    ${titleBannerHtml(verdict)}
     ${pnlHero(myDelta, me.paid, myPayout, totalPot)}
-    ${triggerBox}
     ${g.teams ? '<div class="scores">' + scores(g) + '</div>' : ''}
     <div class="members">${rows.map((r) => playerResultRow(r, maxDelta, g.teams)).join('')}</div>
     ${g.result.pots
@@ -626,6 +615,7 @@ export function settlementOverlayHtml(g, seatIdx, room, verdict, { demo = false 
       </div>
     </div>
     <div class="settle-scroll">
+      ${demo ? '' : settlementNotice(g, seatIdx, guest)}
       <div class="settle-stage st-1">
         ${titleBannerHtml(verdict)}
       </div>
@@ -648,7 +638,7 @@ export function settlementOverlayHtml(g, seatIdx, room, verdict, { demo = false 
         <div class="members">${rows.map((r) => playerResultRow(r, maxDelta, g.teams)).join('')}</div>
       </div>
     </div>
-    <div class="settle-stage st-4 settle-footer">
+    <div class="${triggered ? '' : 'settle-stage st-4 '}settle-footer">
       ${
         demo
           ? `<button type="button" class="secondary" data-do="replayDemoTitle" data-id="${escape(
@@ -661,7 +651,7 @@ export function settlementOverlayHtml(g, seatIdx, room, verdict, { demo = false 
                guest
                  ? '<button type="button" class="primary" data-do="openResultFromOverlay">完整详情</button>'
                  : triggered
-                 ? '<button type="button" class="primary" data-do="nextResetFromOverlay">重置触线继续</button>'
+                 ? '<button type="button" class="primary" data-do="nextResetFromOverlay">重置并继续</button>'
                  : '<button type="button" class="primary" data-do="nextFromOverlay">下一手 ' + icon('right', 16) + '</button>'
              }`
       }
