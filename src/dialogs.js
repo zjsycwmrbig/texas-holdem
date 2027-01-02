@@ -563,7 +563,7 @@ export function summary(g, me, room = null) {
         )
       )
       .join('')}
-    <p class="note">金框标出组成牌型的牌，高牌只标最大的一张。其余牌仍参与同牌型比较。红色为盈利，绿色为亏损。${
+    <p class="note">金框标出组成牌型的牌，高牌只标最大的一张。其余牌仍参与同牌型比较。橙金色为盈利，红色为亏损。${
       g.breaker?.mode === 'unlimited'
         ? '当前为无限制模式，筹码可累计为负数。'
         : g.breaker?.mode === 'custom'
