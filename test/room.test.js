@@ -251,3 +251,51 @@ test('monotonic rev rejects stale snapshots and sync-req returns latest state', 
   host.close()
   guest.close()
 })
+
+test('lobby allows customizing name, avatarKey, team and avoids autoName collisions', () => {
+  const broadcasts = []
+  const host = new Room({
+    repoId: 'test/lobby-custom',
+    name: '五条悟',
+    avatarKey: '五条悟',
+    nameTemplate: 'jujutsu',
+    update() {},
+    error() {},
+    action() {},
+  })
+  host.peer.broadcast = (msg) => broadcasts.push(JSON.parse(JSON.stringify(msg)))
+  host.peer.getPeerIds = () => ['p1']
+
+  // Guest joins with colliding autoName '五条悟' -> host auto-assigns a different name from template.
+  host.receive(
+    { type: 'hello', uid: 'u-g1', name: '五条悟', autoName: true, nameTemplate: 'jujutsu', avatarKey: '' },
+    'p1'
+  )
+  assert.equal(host.roster.length, 2)
+  assert.notEqual(host.roster[1].name, '五条悟', 'autoName collision must be avoided')
+  assert.equal(host.roster[0].team, 0)
+  assert.equal(host.roster[1].team, 1)
+
+  // Guest updates profile (name, avatarKey, team) in lobby.
+  host.receive({ type: 'profile', name: '自定义大佬', avatarKey: '路飞', team: 0 }, 'p1')
+  assert.equal(host.roster[1].name, '自定义大佬')
+  assert.equal(host.roster[1].avatarKey, '路飞')
+  assert.equal(host.roster[1].team, 0)
+
+  // Host updates own profile and toggles guest team.
+  assert.equal(host.updateProfile({ name: '房主大哥', avatarKey: '漩涡鸣人', team: 1, targetIndex: 0 }), true)
+  assert.equal(host.roster[0].name, '房主大哥')
+  assert.equal(host.roster[0].avatarKey, '漩涡鸣人')
+  assert.equal(host.roster[0].team, 1)
+  assert.equal(host.name, '房主大哥')
+  assert.equal(host.avatarKey, '漩涡鸣人')
+
+  // Deal preserves avatarKey and custom team assignments.
+  const g = deal(host.roster, { teams: true })
+  assert.equal(g.players[0].avatarKey, '漩涡鸣人')
+  assert.equal(g.players[0].team, 1)
+  assert.equal(g.players[1].avatarKey, '路飞')
+  assert.equal(g.players[1].team, 0)
+
+  host.close()
+})

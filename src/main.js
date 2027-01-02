@@ -4,13 +4,25 @@ import { localMove, remoteMove, settings, styles } from './ai.js'
 import { Room, nickname, turn } from './room.js'
 import { normalizeBrokerUrl } from './lib/lan-webrtc.js'
 import { icon } from './art.js'
-import { pixelAvatar } from './pixel.js'
-import { $, paint, preset, setAmount, escape, scores, team, coach, meTag } from './table.js'
-import { head, setup, aiForm, friendsPage, lobby, summary, settingsPage, historyDetail, netStatusHtml } from './dialogs.js'
+import { pixelAvatar, FEATURED_AVATARS } from './pixel.js'
+import { $, paint, preset, setAmount, escape, scores, team, meTag } from './table.js'
+import {
+  head,
+  setup,
+  aiForm,
+  friendsPage,
+  lobby,
+  summary,
+  settingsPage,
+  historyDetail,
+  netStatusHtml,
+  playerInfoPage,
+} from './dialogs.js'
 import { lessons, lessonPage, rankPage } from './learn.js'
 import { guidePage, pickCard } from './guide.js'
 import { pickRandomName, pickUniqueNames, validTemplate } from './names.js'
-import { buildRecord, sanitizeHistory, appendHistory } from './history.js'
+import { buildRecord, sanitizeHistory, appendHistory, playerLocalStats } from './history.js'
+import { sound } from './sound.js'
 
 const repoId = await resolveRepoId()
 const store = new RepoStorage(repoId)
@@ -25,9 +37,13 @@ const dialog = $('dialog')
 let profile = {
   uid: makeUid(),
   name: '玩家',
+  avatarKey: '',
+  autoName: false,
   nameTemplate: 'normal',
   pace: 850,
   tips: true,
+  sound: true,
+  anim: true,
   progress: [],
   visited: false,
 }
@@ -64,9 +80,13 @@ function restore(data) {
   return {
     uid: typeof data.uid === 'string' && data.uid.trim() ? data.uid.trim().slice(0, 40) : makeUid(),
     name: nickname(data.name) || '玩家',
+    avatarKey: typeof data.avatarKey === 'string' ? data.avatarKey.trim().slice(0, 16) : '',
+    autoName: !!data.autoName,
     nameTemplate: validTemplate(data.nameTemplate),
     pace: data.pace,
     tips: !!data.tips,
+    sound: data.sound !== false,
+    anim: data.anim !== false,
     visited: !!data.visited,
     progress: lessons.flatMap((_, i) => (data.progress.includes(i) ? [i] : [])),
   }
@@ -170,8 +190,77 @@ function closePanel() {
   if (room && !room.game) return leave()
   hide()
 }
+let lastSound = {
+  handKey: '',
+  historyLen: 0,
+  boardLen: 0,
+  hadResult: false,
+  wasMyTurn: false,
+}
+
+function applyPrefs() {
+  sound.setEnabled(profile.sound !== false)
+  document.body.classList.toggle('no-anim', profile.anim === false)
+  const btn = $('soundButton')
+  if (btn) {
+    const on = profile.sound !== false
+    btn.innerHTML = icon(on ? 'volume' : 'mute', 20)
+    btn.classList.toggle('muted', !on)
+    btn.setAttribute('aria-pressed', String(on))
+    btn.title = on ? '声音已开启（点击静音）' : '声音已关闭（点击开启）'
+  }
+}
+
+function playGameSounds(g, seatIdx) {
+  if (!g) return
+  const handKey = `${room?.code || 'solo-' + sessionId}-${g.number}`
+  const isNewHand = handKey !== lastSound.handKey
+  const isMyTurn = !g.result && g.actor === seatIdx
+
+  if (isNewHand) {
+    if (lastSound.handKey) sound.play('deal')
+    lastSound = {
+      handKey,
+      historyLen: g.history.length,
+      boardLen: g.board.length,
+      hadResult: !!g.result,
+      wasMyTurn: isMyTurn,
+    }
+    if (isMyTurn && lastSound.handKey) setTimeout(() => sound.play('turn'), 160)
+    return
+  }
+
+  if (g.history.length > lastSound.historyLen) {
+    const lastAct = g.history[g.history.length - 1]
+    if (lastAct) {
+      if (lastAct.label === '弃牌') sound.play('fold')
+      else if (lastAct.label === '过牌') sound.play('check')
+      else if (['下注', '加注至', '全下', '全下至'].includes(lastAct.label)) sound.play('raise')
+      else if (lastAct.label === '跟注') sound.play('chip')
+    }
+  }
+  if (g.board.length > lastSound.boardLen) {
+    setTimeout(() => sound.play('flip'), 90)
+  }
+  if (g.result && !lastSound.hadResult) {
+    const me = g.players[seatIdx]
+    const delta = me ? roundChips((g.result.payouts[seatIdx] || 0) - me.paid) : 0
+    if (toCents(delta) > 0) sound.play('win')
+    else if (toCents(delta) < 0) sound.play('lose')
+    else sound.play('chip')
+  } else if (isMyTurn && !lastSound.wasMyTurn) {
+    setTimeout(() => sound.play('turn'), 120)
+  }
+
+  lastSound.historyLen = g.history.length
+  lastSound.boardLen = g.board.length
+  lastSound.hadResult = !!g.result
+  lastSound.wasMyTurn = isMyTurn
+}
+
 function refresh() {
-  paint(game, seat, room?.game ? room : null, profile.tips, tab, matchHistory)
+  applyPrefs()
+  paint(game, seat, room?.game ? room : null, profile.tips, tab, matchHistory, profile.anim !== false)
   $('aiButton').classList.toggle('linked', !!config)
 }
 function bot(avatar, remote = false, style = '多种风格', botName = '') {
@@ -180,6 +269,7 @@ function bot(avatar, remote = false, style = '多种风格', botName = '') {
     name: botName || pickRandomName(profile.nameTemplate),
     kind: remote ? 'remote' : 'local',
     avatar,
+    avatarKey: '',
     style: style === '多种风格' ? styles[(avatar - 1) % styles.length] : style,
   }
 }
@@ -206,7 +296,7 @@ function begin(lesson = false) {
       }
     : options
   const botNames = pickUniqueNames(nameTemplate, size - 1, [profile.name])
-  const roster = [{ id: 'me', kind: 'human', name: profile.name, avatar: 0 }]
+  const roster = [{ id: 'me', kind: 'human', name: profile.name, avatar: 0, avatarKey: profile.avatarKey }]
   for (let i = 1; i < size; i++)
     roster.push(bot(i, mode === 'remote' || (mode === 'mixed' && i === 1), style, botNames[i - 1]))
   seat = tab = 0
@@ -219,6 +309,7 @@ function begin(lesson = false) {
 function updated() {
   stopAI()
   if (game?.result) recordHand()
+  playGameSounds(game, seat)
   if (room?.host && room.game) {
     room.game = game
     room.sync()
@@ -427,8 +518,28 @@ function updateLobbyStatus() {
   const el = $('lobbyNetStatus')
   if (el && room) el.innerHTML = netStatusHtml(room)
 }
+function syncDraftLobbyRules() {
+  if (panel !== 'lobby' || !room?.host) return
+  try {
+    const rawBuyIn = Number($('buyIn')?.value)
+    const rawBb = Number($('blind')?.value)
+    const mode = $('breakerMode')?.value || options.breaker.mode
+    const rawLoss = Number($('maxLoss')?.value || 0)
+    const rawWin = Number($('maxWin')?.value || 0)
+    if (Number.isFinite(rawBuyIn)) options.buyIn = roundChips(rawBuyIn)
+    if (Number.isFinite(rawBb) && toCents(rawBb) >= 2) options.bb = roundChips(rawBb)
+    options.breaker = normalizeBreaker({
+      mode,
+      maxLoss: Number.isFinite(rawLoss) && rawLoss >= 0 ? rawLoss : 0,
+      maxWin: Number.isFinite(rawWin) && rawWin >= 0 ? rawWin : 0,
+    })
+  } catch {
+    /* ignore transient input */
+  }
+}
 function displayLobby() {
   if (room && !room.game) {
+    syncDraftLobbyRules()
     show('lobby', '好友房间', lobby(room, config, options))
     breakerNote()
     updateLobbyStatus()
@@ -462,6 +573,9 @@ function joinRoom(host) {
     forceRelay: netConfig.forceRelay,
     uid: profile.uid,
     name,
+    avatarKey: profile.avatarKey,
+    nameTemplate: profile.nameTemplate,
+    autoName: profile.autoName || name === '玩家',
     code,
     notice: (message) => toast(message),
     status: () => {
@@ -484,6 +598,10 @@ function joinRoom(host) {
         }
       }
       if (!room.game) {
+        if (!room.host && room.name && room.name !== profile.name) {
+          profile.name = room.name
+          save()
+        }
         if (panel !== 'ai') displayLobby()
         return
       }
@@ -498,6 +616,7 @@ function joinRoom(host) {
       pending = false
       clearPendingTimers()
       if (game.result) recordHand()
+      playGameSounds(game, seat)
       if (first || panel === 'result') hide()
       refresh()
     },
@@ -542,15 +661,21 @@ function checkTeams(size, teams) {
 }
 function startRoom() {
   if (!room?.host || room.game) return
-  checkTeams(room.roster.length, room.teams)
+  if (room.roster.length < 2) throw Error('请邀请好友或添加 AI')
+  const rosterWithTeams = room.roster.map((p, i) => ({
+    ...p,
+    team: p.team === 0 || p.team === 1 ? p.team : i % 2,
+  }))
+  if (room.teams) {
+    const red = rosterWithTeams.filter((p) => p.team === 0).length
+    const blue = rosterWithTeams.filter((p) => p.team === 1).length
+    if (!red || !blue) throw Error('分队模式下红队和蓝队都至少需要 1 名玩家')
+  }
   const rules = readRules()
   options = { ...options, ...rules }
   seat = tab = 0
   recordedKey = ''
-  game = room.game = deal(
-    room.roster.map((p, i) => ({ ...p, team: i % 2 })),
-    { teams: !!room.teams, ...rules }
-  )
+  game = room.game = deal(rosterWithTeams, { teams: !!room.teams, ...rules })
   hide()
   updated()
 }
@@ -632,7 +757,83 @@ const commands = {
     if (!input) return
     const tpl = validTemplate($('nameTemplate')?.value || profile.nameTemplate)
     input.value = pickRandomName(tpl, [input.value.trim()])
+    profile.autoName = true
     input.focus()
+  },
+  toggleSound: () => {
+    profile.sound = !(profile.sound !== false)
+    save()
+    applyPrefs()
+    if (profile.sound) sound.play('click')
+    toast(profile.sound ? '声音反馈已开启' : '声音反馈已静音')
+  },
+  playerInfo: (i) => {
+    const p = game?.players?.[i]
+    if (!p) return
+    const stats = playerLocalStats({ name: p.name, isMe: i === seat }, matchHistory)
+    show('playerInfo', '玩家档案', playerInfoPage(p, stats, i === seat, !!game.teams))
+  },
+  pickSettingsAvatar: (_, button) => {
+    const key = button.dataset.key || ''
+    const input = $('avatarKey')
+    if (input) input.value = key
+    const name = nickname($('nickname')?.value) || profile.name
+    const preview = $('settingsAvatarPreview')
+    if (preview) preview.innerHTML = pixelAvatar(name, 'md', key)
+    const label = $('settingsAvatarLabel')
+    if (label) label.textContent = key ? '自定义 · ' + key : '跟随昵称自动匹配'
+    dialog.querySelectorAll('.avatar-opt').forEach((el) => el.classList.toggle('chosen', el.dataset.key === key))
+  },
+  randomAvatar: () => {
+    const cur = $('avatarKey')?.value || ''
+    const pool = FEATURED_AVATARS.filter((k) => k !== cur)
+    const next = pool[Math.floor(Math.random() * pool.length)] || FEATURED_AVATARS[0]
+    commands.pickSettingsAvatar(0, { dataset: { key: next } })
+  },
+  applyLobbyName: () => {
+    if (!room || room.game) return
+    const clean = nickname($('lobbyName')?.value)
+    if (!clean) throw Error('昵称不能为空')
+    profile.name = clean
+    profile.autoName = false
+    save()
+    room.updateProfile({ name: clean })
+    toast('昵称已更新')
+  },
+  lobbyRandomName: () => {
+    if (!room || room.game) return
+    const taken = room.roster.map((p) => p.name)
+    const next = pickRandomName(profile.nameTemplate, taken)
+    if ($('lobbyName')) $('lobbyName').value = next
+    profile.name = next
+    profile.autoName = true
+    save()
+    room.updateProfile({ name: next })
+  },
+  pickLobbyAvatar: (_, button) => {
+    if (!room || room.game) return
+    const key = button.dataset.key || ''
+    profile.avatarKey = key
+    save()
+    room.updateProfile({ avatarKey: key })
+  },
+  cycleLobbyAvatar: () => {
+    if (!room || room.game) return
+    const cur = room.avatarKey || profile.avatarKey || ''
+    const pool = FEATURED_AVATARS.filter((k) => k !== cur)
+    const next = pool[Math.floor(Math.random() * pool.length)] || FEATURED_AVATARS[0]
+    profile.avatarKey = next
+    save()
+    room.updateProfile({ avatarKey: next })
+  },
+  toggleMemberTeam: (i) => {
+    if (!room || room.game) return
+    const member = room.roster[i]
+    if (!member) return
+    if (!room.host && member.id !== room.id) return
+    const curTeam = member.team === 0 || member.team === 1 ? member.team : i % 2
+    const nextTeam = curTeam ? 0 : 1
+    room.updateProfile({ team: nextTeam, targetIndex: i })
   },
   next: () => {
     if (!game.result || (room && !room.host)) return
@@ -684,7 +885,8 @@ const commands = {
   tips: () => {
     profile.tips = !profile.tips
     save()
-    $('coach').innerHTML = coach(game, seat, profile.tips)
+    refresh()
+    if (!profile.tips) toast('新手提示已关闭，可在右上角设置中重新开启')
   },
   tab: (i) => {
     const amount = $('range')?.value
@@ -701,12 +903,21 @@ const commands = {
   forget: () => applyAI(true),
   settings: () => show('settings', '偏好设置', settingsPage(profile)),
   savePrefs: () => {
-    profile.name = nickname($('nickname').value) || '玩家'
+    const newName = nickname($('nickname').value) || '玩家'
+    if (newName !== profile.name) profile.autoName = false
+    profile.name = newName
+    profile.avatarKey = ($('avatarKey')?.value || '').trim().slice(0, 16)
     profile.nameTemplate = validTemplate($('nameTemplate')?.value || profile.nameTemplate)
     options.nameTemplate = profile.nameTemplate
     profile.pace = Number($('pace').value)
+    if ($('prefTips')) profile.tips = $('prefTips').checked
+    if ($('prefSound')) profile.sound = $('prefSound').checked
+    if ($('prefAnim')) profile.anim = $('prefAnim').checked
     save()
-    if (solo() && game?.players?.[0]) game.players[0].name = profile.name
+    if (solo() && game?.players?.[0]) {
+      game.players[0].name = profile.name
+      game.players[0].avatarKey = profile.avatarKey
+    }
     hide()
     refresh()
     toast('设置已保存')
@@ -765,7 +976,7 @@ const commands = {
     ${game.players
       .map(
         (p, i) =>
-          `<div class="member">${pixelAvatar(p.name)}<span class="member-name">${escape(p.name)}${meTag(
+          `<div class="member">${pixelAvatar(p.name, '', p.avatarKey)}<span class="member-name">${escape(p.name)}${meTag(
             i === seat
           )}</span>${game.teams ? team(p) : ''}<small>${
             p.autoPilot
@@ -798,20 +1009,33 @@ function addBot(remote) {
   if (!room.host || room.roster.length >= 6) return
   const taken = room.roster.map((p) => p.name)
   const name = pickRandomName(profile.nameTemplate, taken)
-  room.roster.push(bot(room.freeAvatar(), remote, '多种风格', name))
+  const redCount = room.roster.filter((p, i) => (p.team ?? (i % 2)) === 0).length
+  const blueCount = room.roster.length - redCount
+  room.roster.push({
+    ...bot(room.freeAvatar(), remote, '多种风格', name),
+    team: redCount <= blueCount ? 0 : 1,
+  })
   room.sync()
 }
 
 document.addEventListener('click', async (e) => {
-  const button = e.target.closest('button[data-do]')
-  if (!button || button.disabled) return
-  const action = button.dataset.do
+  const target = e.target.closest('[data-do]')
+  if (!target || target.disabled) return
+  const action = target.dataset.do
+  if (!action) return
   try {
     if (['fold', 'call', 'check', 'raise'].includes(action)) return play(action)
-    await commands[action](Number(button.dataset.index), button)
+    if (commands[action]) await commands[action](Number(target.dataset.index), target)
   } catch (error) {
     toast(error.message)
   }
+})
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' && e.key !== ' ') return
+  const target = e.target.closest('[role="button"][data-do]')
+  if (!target) return
+  e.preventDefault()
+  target.click()
 })
 document.addEventListener('input', (e) => {
   // A key entered for one provider must not follow an edit to a different origin.
@@ -822,12 +1046,25 @@ document.addEventListener('input', (e) => {
       $('key').value = ''
     }
   }
+  if (e.target.id === 'nickname') {
+    profile.autoName = false
+    if (panel === 'settings' && !($('avatarKey')?.value || '')) {
+      const preview = $('settingsAvatarPreview')
+      if (preview) preview.innerHTML = pixelAvatar(nickname(e.target.value) || '玩家', 'md', '')
+    }
+  }
   if (e.target.id === 'range') setAmount(game, Number(e.target.value))
-  if (['buyIn', 'maxLoss', 'maxWin', 'blind'].includes(e.target.id)) ratioNote()
+  if (['buyIn', 'maxLoss', 'maxWin', 'blind'].includes(e.target.id)) {
+    ratioNote()
+    syncDraftLobbyRules()
+  }
 })
 document.addEventListener('change', async (e) => {
   if (e.target.id === 'source') sourceNote()
-  if (e.target.id === 'breakerMode') breakerNote()
+  if (e.target.id === 'breakerMode') {
+    breakerNote()
+    syncDraftLobbyRules()
+  }
   if (e.target.id === 'group') {
     room.teams = e.target.checked
     room.sync()
@@ -878,5 +1115,6 @@ window.addEventListener('pageshow', (e) => {
 document
   .querySelectorAll('[data-icon]')
   .forEach((el) => (el.outerHTML = icon(el.dataset.icon, el.dataset.icon === 'settings' ? 21 : 18)))
+applyPrefs()
 begin(!profile.visited)
 if (/^\d{4}$/.test(invite)) commands.friends()

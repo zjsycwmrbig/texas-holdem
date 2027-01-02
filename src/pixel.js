@@ -613,9 +613,33 @@ function gridToRects(g) {
   return out.join('')
 }
 
-export function pixelAvatar(name = '玩家', cls = '') {
+export const FEATURED_AVATARS = [
+  '五条悟',
+  '两面宿傩',
+  '虎杖悠仁',
+  '漩涡鸣人',
+  '宇智波佐助',
+  '旗木卡卡西',
+  '路飞',
+  '索隆',
+  '乔巴',
+  '灶门炭治郎',
+  '灶门祢豆子',
+  '嘴平伊之助',
+  '江户川柯南',
+  '怪盗基德',
+  '黑崎一护',
+  '利威尔',
+  '关羽',
+  '诸葛亮',
+  '小橘',
+  '熊猫',
+]
+
+export function pixelAvatar(name = '玩家', cls = '', avatarKey = '') {
   const label = String(name || '玩家')
-  const spec = specFor(label)
+  const visualKey = typeof avatarKey === 'string' && avatarKey.trim() ? avatarKey.trim() : label
+  const spec = specFor(visualKey)
   const g = makeGrid()
   drawBase(g, spec)
   drawHair(g, spec)

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { deal, act, legal, pot, view, nextHand, evaluate, handName, distribute } from '../src/poker.js'
+import { deal, act, legal, pot, view, nextHand, evaluate, handName, bestFive, distribute } from '../src/poker.js'
 
 const roster = (n) => Array.from({ length: n }, (_, id) => ({ id }))
 const play = (g, type, to) => act(g, g.actor, { type, to })
@@ -121,5 +121,58 @@ test('random legal games finish, conserve chips, and hide all private informatio
       ps.reduce((n, p) => n + p.stack, 0)
     )
     assert.equal(new Set([...g.cards, ...g.board, ...g.players.flatMap((p) => p.hole)]).size, 52)
+  }
+})
+
+test('bestFive picks the exact 5 cards matching evaluate() for 7-card hands', () => {
+  // Two pair: hole As 9c + board Ah Kd 9s 4h 2c -> best 5 should be A, A, 9, 9, K (not 4h/2c)
+  const tp = bestFive(hand('As 9c Ah Kd 9s 4h 2c'))
+  assert.equal(tp.name, '两对')
+  assert.equal(tp.cards.length, 5)
+  assert.equal(tp.score, evaluate(hand('As 9c Ah Kd 9s 4h 2c')))
+  assert.equal(evaluate(tp.cards), tp.score)
+  assert.ok(!tp.cards.includes('4h') && !tp.cards.includes('2c'))
+  assert.deepEqual(
+    tp.cards.map((c) => c[0]),
+    ['A', 'A', '9', '9', 'K']
+  )
+
+  // Wheel straight: A-2-3-4-5 ordered 5-4-3-2-A
+  const wheel = bestFive(hand('Ad 2s 3h 4c 5d Kh Qs'))
+  assert.equal(wheel.name, '顺子')
+  assert.deepEqual(
+    wheel.cards.map((c) => c[0]),
+    ['5', '4', '3', '2', 'A']
+  )
+  assert.equal(evaluate(wheel.cards), wheel.score)
+
+  // Full house from 7 cards with two trips: 4s-4h-4d-2s-2h
+  const fh = bestFive(hand('4h 4s 4c 2h 2d 2s Ah'))
+  assert.equal(fh.name, '葫芦')
+  assert.equal(fh.cards.length, 5)
+  assert.equal(evaluate(fh.cards), fh.score)
+  assert.deepEqual(
+    fh.cards.map((c) => c[0]),
+    ['4', '4', '4', '2', '2']
+  )
+
+  // Random 7-card hands: evaluate(bestFive(c).cards) must always equal evaluate(c)
+  const suits = ['s', 'h', 'd', 'c']
+  const rs = '23456789TJQKA'.split('')
+  const deck = rs.flatMap((r) => suits.map((s) => r + s))
+  let seed = 4242
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+  for (let i = 0; i < 150; i++) {
+    const copy = [...deck]
+    for (let j = 0; j < 7; j++) {
+      const k = j + Math.floor(rnd() * (copy.length - j))
+      ;[copy[j], copy[k]] = [copy[k], copy[j]]
+    }
+    const seven = copy.slice(0, 7)
+    const b = bestFive(seven)
+    assert.equal(b.cards.length, 5)
+    assert.equal(b.score, evaluate(seven))
+    assert.equal(evaluate(b.cards), b.score)
+    assert.equal(b.name, handName(seven))
   }
 })

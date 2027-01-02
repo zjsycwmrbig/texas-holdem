@@ -1,8 +1,8 @@
 import { icon, card } from './art.js'
-import { pixelAvatar } from './pixel.js'
+import { pixelAvatar, FEATURED_AVATARS } from './pixel.js'
 import { escape, signed, team, scores, num, who, meTag, deltaTone, deltaScale, breakerSummary } from './table.js'
 import { official, defaultModel, styles } from './ai.js'
-import { handName, pot, roundChips, toCents } from './poker.js'
+import { bestFive, handName, pot, roundChips, toCents } from './poker.js'
 import { TEMPLATE_OPTIONS } from './names.js'
 
 export const head = (title, content) =>
@@ -160,8 +160,39 @@ export function aiForm(config) {
     }<button class="secondary" data-do="test">测试连接</button><button class="primary" data-do="saveAI">应用配置</button></div>`
 }
 
+function avatarGrid(currentKey, action, previewName = '玩家') {
+  const opts = [
+    ['', '跟随昵称'],
+    ...FEATURED_AVATARS.map((k) => [k, k]),
+  ]
+  return `<div class="avatar-grid">${opts
+    .map(
+      ([key, label]) =>
+        `<button type="button" class="avatar-opt${currentKey === key ? ' chosen' : ''}" data-do="${action}" data-key="${escape(
+          key
+        )}" title="${escape(label)}">${pixelAvatar(key || previewName, '', key)}<span>${escape(label)}</span></button>`
+    )
+    .join('')}</div>`
+}
+
 export function settingsPage(profile) {
+  const curAvatar = profile.avatarKey || ''
   return `${inputName(profile.name, profile.nameTemplate)}
+    <div class="avatar-setting">
+      <div class="avatar-setting-head">
+        <span id="settingsAvatarPreview">${pixelAvatar(profile.name, 'md', curAvatar)}</span>
+        <div>
+          <strong>像素头像</strong>
+          <small id="settingsAvatarLabel">${curAvatar ? '自定义 · ' + escape(curAvatar) : '跟随昵称自动匹配'}</small>
+        </div>
+        <button type="button" class="secondary random-btn" data-do="randomAvatar">${icon('dice', 15)}换一个</button>
+      </div>
+      <input type="hidden" id="avatarKey" value="${escape(curAvatar)}">
+      <details class="avatar-picker">
+        <summary>挑选角色像素头像</summary>
+        ${avatarGrid(curAvatar, 'pickSettingsAvatar', profile.name)}
+      </details>
+    </div>
     <label>内置 AI 出牌节奏<select id="pace">${options(
       [
         [300, '快速'],
@@ -170,6 +201,17 @@ export function settingsPage(profile) {
       ],
       profile.pace
     )}</select></label>
+    <div class="pref-toggles">
+      <label class="toggle"><input type="checkbox" id="prefTips" ${
+        profile.tips ? 'checked' : ''
+      }>显示新手提示（关闭后隐藏右侧提示区）</label>
+      <label class="toggle"><input type="checkbox" id="prefSound" ${
+        profile.sound !== false ? 'checked' : ''
+      }>开启声音反馈（发牌、下注、轮到你、结算）</label>
+      <label class="toggle"><input type="checkbox" id="prefAnim" ${
+        profile.anim !== false ? 'checked' : ''
+      }>开启发牌、亮牌与结算动画</label>
+    </div>
     <h3>学习进度</h3><p>本机已完成 ${
       profile.progress.length
     } 课。备份包含昵称、偏好和课程进度，不含牌局或 API 配置。</p>
@@ -239,11 +281,37 @@ export function friendsPage(name, code, local, template = 'normal', netConfig = 
 export function lobby(room, connected, rules = { buyIn: 2000, bb: 20, breaker: { mode: 'zero', maxLoss: 0, maxWin: 0 } }) {
   const { roster, host, teams, code } = room
   const bText = breakerSummary(rules.breaker) || '常规（到 0 熔断）'
+  const mine = roster.find((p) => p.id === room.id)
+  const myName = mine?.name || room.name || '玩家'
+  const myAvatarKey = mine?.avatarKey || room.avatarKey || ''
   return `<div class="room-code"><div>房间码<strong>${code}</strong></div><button class="secondary" data-do="copy">${icon(
     'copy',
     16
   )}复制邀请</button></div>
     <div id="lobbyNetStatus" class="net-status-bar">${netStatusHtml(room)}</div>
+    <div class="lobby-self">
+      <div class="lobby-self-top">
+        <div class="lobby-self-avatar">${pixelAvatar(myName, 'md', myAvatarKey)}</div>
+        <div class="lobby-self-fields">
+          <div class="name-row">
+            <input id="lobbyName" value="${escape(myName)}" maxlength="10" placeholder="修改房间内昵称" aria-label="房间内昵称">
+            <button type="button" class="secondary random-btn" data-do="applyLobbyName">保存</button>
+            <button type="button" class="secondary random-btn" data-do="lobbyRandomName" title="随机昵称（避开房内已有）">${icon(
+              'dice',
+              15
+            )}</button>
+          </div>
+          <div class="lobby-self-sub">
+            <small>头像：${myAvatarKey ? escape(myAvatarKey) : '跟随昵称'}</small>
+            <button type="button" class="chip-pick" data-do="cycleLobbyAvatar">${icon('dice', 12)}换头像</button>
+          </div>
+        </div>
+      </div>
+      <details class="avatar-picker">
+        <summary>自定义像素头像</summary>
+        ${avatarGrid(myAvatarKey, 'pickLobbyAvatar', myName)}
+      </details>
+    </div>
     <div class="learn-top">已入座 ${roster.length} / 6
       ${
         host
@@ -251,21 +319,26 @@ export function lobby(room, connected, rules = { buyIn: 2000, bb: 20, breaker: {
               teams ? 'checked' : ''
             }>分队计分</label>`
           : teams
-          ? '分队计分'
+          ? '分队计分（点击队伍可切换）'
           : '个人对战'
       }</div>
     <div class="members">${roster
-      .map(
-        (p, i) => `<div class="member">${pixelAvatar(p.name)}<span class="member-name">${escape(p.name)}${
+      .map((p, i) => {
+        const pTeam = p.team === 0 || p.team === 1 ? p.team : i % 2
+        const canSwitchTeam = teams && (host || p.id === room.id)
+        return `<div class="member">${pixelAvatar(p.name, '', p.avatarKey)}<span class="member-name">${escape(p.name)}${
           p.id === room.id ? meTag(true) : ''
         }</span>
       <small>${
         !i ? '房主' : p.kind === 'human' ? (p.online === false ? '重连中' : '真人') : p.kind === 'remote' ? 'DeepSeek' : '内置 AI'
       }</small>
-      ${teams ? team({ team: i % 2 }) : ''}
       ${
-        host && i > 1 && teams
-          ? `<button data-do="swap" data-index="${i}" aria-label="与上一位换座">${icon('swap', 16)}</button>`
+        canSwitchTeam
+          ? `<button type="button" class="team-btn t${pTeam}" data-do="toggleMemberTeam" data-index="${i}" title="点击切换红蓝队">${
+              pTeam ? '蓝队' : '红队'
+            } ⇄</button>`
+          : teams
+          ? team({ team: pTeam })
           : ''
       }
       ${
@@ -273,7 +346,7 @@ export function lobby(room, connected, rules = { buyIn: 2000, bb: 20, breaker: {
           ? `<button data-do="remove" data-index="${i}" aria-label="移除 AI">${icon('close')}</button>`
           : ''
       }</div>`
-      )
+      })
       .join('')}</div>
     ${
       host
@@ -286,7 +359,7 @@ export function lobby(room, connected, rules = { buyIn: 2000, bb: 20, breaker: {
     }
     <p class="note">${
       teams
-        ? '两队各 2 或 3 人，可用换座按钮分队。队分为队员累计净胜，队友不能看彼此的底牌。'
+        ? '分队模式：点击成员右侧红/蓝队按钮即可自由分队（每队至少 1 人）。队分为队员累计净胜，队友不能看彼此底牌。'
         : `初始筹码 ${num(rules.buyIn)}，盲注 ${num(roundChips(rules.bb / 2))} / ${num(rules.bb)}，${bText}。`
     }开局后离开的玩家由内置 AI 接替。</p>
     ${
@@ -326,18 +399,25 @@ function playerResultRow(item, maxDelta, showTeams) {
   const tone = deltaTone(item.delta)
   const barPct = maxDelta > 0 ? Math.round((Math.abs(item.delta) / maxDelta) * 100) : 0
   const { tier } = deltaScale(item.delta, maxDelta)
+  let bestCards = Array.isArray(item.bestCards) && item.bestCards.length ? item.bestCards : []
+  if (!bestCards.length && !item.folded && item.hole?.length === 2 && item.board?.length >= 3) {
+    bestCards = bestFive([...item.hole, ...item.board]).cards
+  }
+  const holeSet = new Set(item.hole || [])
+  const useBest = !item.folded && bestCards.length > 0
+  const cardsHtml = useBest
+    ? bestCards.map((c) => card(c, holeSet.has(c) ? 'from-hole' : '')).join('')
+    : (item.hole?.length === 2 ? item.hole : ['?', '?']).map((c) => card(c)).join('')
   return `<div class="member result-member">
-    ${pixelAvatar(item.name)}
+    ${pixelAvatar(item.name, '', item.avatarKey)}
     <div class="result-info">
       <div class="result-who">
         <span class="member-name">${escape(item.name)}${meTag(item.isMe)}</span>
         ${showTeams ? team(item) : ''}
+        <small class="result-hand-label">${escape(item.hand)}</small>
       </div>
       <div class="result-hand">
-        <div class="mini">${(item.hole.length === 2 ? item.hole : ['?', '?'])
-          .map((c) => card(c))
-          .join('')}</div>
-        <small>${escape(item.hand)}</small>
+        <div class="mini${useBest ? ' best-five' : ''}">${cardsHtml}</div>
       </div>
     </div>
     <div class="member-pnl ${tone} tier-${tier}">
@@ -369,13 +449,17 @@ export function summary(g, me) {
   const rows = ps.map((p, i) => {
     const show = p.id === me.id || (g.result.showdown && !p.folded)
     const payout = g.result.payouts[i] || 0
+    const best = show && !p.folded && p.hole?.length === 2 ? bestFive([...p.hole, ...g.board]) : null
     return {
       name: p.name,
       avatar: p.avatar,
+      avatarKey: p.avatarKey || '',
       isMe: p.id === me.id,
       team: p.team,
+      folded: p.folded,
       hole: show ? p.hole : [],
-      hand: p.folded ? '弃牌' : show ? handName([...p.hole, ...g.board]) : '未亮牌',
+      bestCards: best ? best.cards : [],
+      hand: p.folded ? '弃牌' : best ? best.name : show ? handName([...p.hole, ...g.board]) : '未亮牌',
       delta: roundChips(payout - p.paid),
     }
   })
@@ -404,7 +488,7 @@ export function summary(g, me) {
         )
       )
       .join('')}
-    <p class="note">红色为盈利，绿色为亏损，色条长度表示筹码变动幅度。${
+    <p class="note">亮牌玩家展示其组成的最佳 5 张牌（金色边框为手牌）。红色为盈利，绿色为亏损。${
       g.breaker?.mode === 'unlimited'
         ? '当前为无限制模式，筹码可累计为负数。'
         : g.breaker?.mode === 'custom'
@@ -432,7 +516,9 @@ export function historyDetail(rec) {
           : '<span class="muted-text">翻牌前结束</span>'
       }</div>
     </div>
-    <div class="members">${rec.players.map((p) => playerResultRow(p, maxDelta, rec.teams)).join('')}</div>
+    <div class="members">${rec.players
+      .map((p) => playerResultRow({ ...p, board: rec.board }, maxDelta, rec.teams))
+      .join('')}</div>
     ${(rec.pots || [])
       .map((entry, i) =>
         potLine(
@@ -442,4 +528,69 @@ export function historyDetail(rec) {
         )
       )
       .join('')}`
+}
+
+function fmtShortTime(ts) {
+  const d = new Date(ts)
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+export function playerInfoPage(player, stats, isMe, showTeams) {
+  const roleLabel = player.autoPilot
+    ? '离线 · AI 托管'
+    : player.kind === 'human'
+    ? player.online === false
+      ? '真人（重连中）'
+      : '真人玩家'
+    : player.kind === 'remote'
+    ? 'DeepSeek AI'
+    : '内置 AI · ' + (player.style || '均衡')
+  const tableNetTone = deltaTone(player.net || 0)
+  const histNetTone = deltaTone(stats.net || 0)
+  const recentHtml = stats.recent.length
+    ? `<div class="player-recent">${stats.recent
+        .map((m) => {
+          const t = deltaTone(m.delta)
+          return `<button type="button" class="recent-row ${t}" data-do="historyDetail" data-index="${m.historyIndex}">
+            <div class="recent-meta">
+              <strong>${escape(m.hand)}</strong>
+              <small>${escape(m.mode)} · 第 ${m.handNumber} 手 · ${fmtShortTime(m.ts)}</small>
+            </div>
+            <b class="pnl-text ${t}">${signed(m.delta)}</b>
+          </button>`
+        })
+        .join('')}</div>`
+    : '<div class="player-recent-empty">本机暂无该玩家的历史对局记录，打完一手牌后会自动累计。</div>'
+
+  return `<div class="player-card-head">
+      <div class="player-card-avatar">${pixelAvatar(player.name, 'lg', player.avatarKey)}</div>
+      <div class="player-card-meta">
+        <h3>${escape(player.name)}${meTag(isMe)}${showTeams ? team(player) : ''}</h3>
+        <p>${escape(roleLabel)}</p>
+      </div>
+    </div>
+    <div class="player-stats-grid">
+      <div class="stat-tile"><span>当前筹码</span><b class="${toCents(player.stack) < 0 ? 'pnl-text loss' : ''}">${num(
+    player.stack
+  )}</b></div>
+      <div class="stat-tile"><span>本桌累计盈亏</span><b class="pnl-text ${tableNetTone}">${signed(
+    player.net || 0
+  )}</b></div>
+      <div class="stat-tile"><span>本地对局手数</span><b>${stats.total}</b><small>赢 ${stats.wins} / 输 ${
+    stats.losses
+  }</small></div>
+      <div class="stat-tile"><span>本地盈利局率</span><b>${stats.winRate}%</b><small>历史累计 ${signed(
+    stats.net
+  )}</small></div>
+      <div class="stat-tile"><span>单手最高盈利</span><b class="pnl-text ${
+        stats.bestWin > 0 ? 'gain' : 'flat'
+      }">${stats.bestWin > 0 ? '+' + num(stats.bestWin) : '0'}</b></div>
+      <div class="stat-tile"><span>单手最大亏损</span><b class="pnl-text ${
+        stats.worstLoss < 0 ? 'loss' : 'flat'
+      }">${stats.worstLoss < 0 ? num(stats.worstLoss) : '0'}</b></div>
+    </div>
+    <h3>最近交手记录（本地）</h3>
+    ${recentHtml}
+    <p class="note">以上历史战绩与盈亏仅根据当前浏览器本地保存的对局记录统计，不会与其他玩家同步。</p>`
 }

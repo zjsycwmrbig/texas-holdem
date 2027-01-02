@@ -764,3 +764,119 @@ dialog:has(.walkthrough) {width:min(550px,96vw)}
   .member.result-member .mini .playing {font-size:21px}
   .member.result-member .member-pnl {min-width:62px}
 }
+
+/* Hide beginner coach completely when turned off */
+#coach[hidden] {display:none}
+#soundButton.muted {color:#7a7594;opacity:.72}
+
+/* Clickable table seats -> local player profile modal */
+.plate.clickable {cursor:pointer;transition:border-color .16s,transform .16s,box-shadow .16s}
+@media (hover:hover) {
+  .plate.clickable:hover {border-color:#bba2ff;box-shadow:0 0 0 1px #a685ff88,0 6px 16px #0d052d90;transform:translateY(-1px)}
+}
+
+/* Card deal / board flip / showdown reveal / settlement animations (disableable via body.no-anim) */
+@keyframes card-deal {
+  from {opacity:0;transform:translateY(-22px) scale(.84)}
+  to {opacity:1}
+}
+@keyframes card-flip {
+  0% {opacity:0;transform:perspective(360px) rotateY(90deg) translateY(-10px) scale(.92)}
+  60% {opacity:1;transform:perspective(360px) rotateY(-8deg) scale(1.03)}
+  100% {opacity:1;transform:perspective(360px) rotateY(0) scale(1)}
+}
+@keyframes card-reveal {
+  0% {opacity:0;transform:perspective(320px) rotateY(88deg) scale(.9)}
+  100% {opacity:1}
+}
+@keyframes end-pop {
+  from {opacity:0;transform:translateY(8px) scale(.985)}
+  to {opacity:1;transform:none}
+}
+.anim-deal {animation:card-deal .36s cubic-bezier(.22,1,.36,1) both}
+.anim-flip {animation:card-flip .44s cubic-bezier(.22,1,.36,1) both}
+.anim-reveal {animation:card-reveal .4s cubic-bezier(.22,1,.36,1) both}
+.anim-end {animation:end-pop .32s cubic-bezier(.22,1,.36,1) both}
+.d0 {animation-delay:0ms}
+.d1 {animation-delay:85ms}
+.d2 {animation-delay:170ms}
+.d3 {animation-delay:240ms}
+.d4 {animation-delay:310ms}
+body.no-anim *,body.no-anim *::before,body.no-anim *::after {animation:none !important;transition:none !important}
+
+/* Best-5 card highlight & winner showcase */
+.playing.from-hole {box-shadow:0 0 0 2px #ffd36e,0 3px 10px #ffbf3f55}
+.win-hand-badge {font-style:normal;display:inline-flex;align-items:center;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:750;color:#ffe69e;background:linear-gradient(135deg,#664112,#472b0c);border:1px solid #ffd26a80;vertical-align:1px}
+.winner-cards {justify-content:flex-start;margin-top:3px;gap:4px}
+.winner-cards .playing {font-size:21px}
+
+/* Settlement & history detail: 5-card best hand layout */
+.result-info {flex-direction:column;align-items:flex-start;gap:5px}
+.result-who {width:100%;flex-wrap:wrap}
+.result-hand-label {margin-left:auto;color:#d6c6ff;font-size:12px;font-weight:650;white-space:nowrap}
+.result-hand {width:100%}
+.result-hand .mini.best-five {justify-content:flex-start;gap:4px}
+.result-hand .mini.best-five .playing {font-size:21px}
+
+/* Settings preferences & avatar picker */
+.pref-toggles {margin-top:14px;padding:4px 14px 14px;border-radius:12px;background:#161524;border:1px solid #ffffff14;display:grid;gap:2px}
+.pref-toggles .toggle {font-size:13px;margin-top:10px}
+.avatar-setting {margin-top:14px;padding:12px 14px;border-radius:13px;background:#161524;border:1px solid #ffffff14}
+.avatar-setting-head {display:flex;align-items:center;gap:12px}
+.avatar-setting-head .avatar.md,.lobby-self-avatar .avatar.md {width:44px;height:44px;border-radius:50%;box-shadow:0 0 0 1.5px #ffffff3a;flex:none}
+.avatar-setting-head strong {display:block;font-size:14px}
+.avatar-setting-head small {color:var(--muted);font-size:12px}
+.avatar-setting-head .random-btn {margin-left:auto;height:34px;padding:0 12px;font-size:12px}
+.avatar-picker {margin-top:10px;border-top:1px solid var(--line);padding-top:8px}
+.avatar-picker summary {cursor:pointer;font-size:12px;font-weight:600;color:#cbb8ff;list-style:none;display:flex;align-items:center;justify-content:space-between}
+.avatar-picker summary::-webkit-details-marker {display:none}
+.avatar-picker summary:after {content:'▾';font-size:12px;color:#9c96b8;transition:transform .16s}
+.avatar-picker[open] summary:after {transform:rotate(180deg)}
+.avatar-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:6px;margin-top:10px;max-height:190px;overflow:auto;padding-right:2px;scrollbar-width:thin;scrollbar-color:#49435e transparent}
+.avatar-opt {display:grid;justify-items:center;gap:4px;padding:6px 4px;border-radius:10px;background:#232135;border:1px solid transparent;font-size:11px;color:#c9c3de}
+.avatar-opt .avatar {width:34px;height:34px}
+.avatar-opt span {max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.avatar-opt.chosen {border-color:#b39aff;background:#372c59;color:#fff}
+.avatar-opt:hover {background:#2e2a47}
+
+/* Lobby self customization & team switch button */
+.lobby-self {margin:0 0 14px;padding:12px;border-radius:13px;background:#161524;border:1px solid #ffffff16}
+.lobby-self-top {display:flex;align-items:center;gap:10px}
+.lobby-self-fields {flex:1;min-width:0;display:grid;gap:6px}
+.lobby-self-fields input {min-height:36px !important;padding:6px 10px !important;font-size:13px !important}
+.lobby-self-fields .random-btn {height:36px;padding:0 11px;font-size:12px}
+.lobby-self-sub {display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--muted)}
+.team-btn {height:26px;padding:0 9px;border-radius:999px;font-size:11px;font-weight:700;border:1px solid transparent;flex-shrink:0}
+.team-btn.t0 {color:#ff9aa6;background:#ff5c7224;border-color:#ff5c7260}
+.team-btn.t1 {color:#7dd3fc;background:#38bdf822;border-color:#38bdf860}
+.team-btn:hover {filter:brightness(1.18)}
+
+/* Local player info modal */
+.player-card-head {display:flex;align-items:center;gap:14px;padding:14px;border-radius:15px;background:linear-gradient(135deg,#282240,#1c192d);border:1px solid #a584ff35;margin-bottom:14px}
+.player-card-avatar .avatar.lg {width:62px;height:62px;border-radius:50%;box-shadow:0 0 0 2px #c4adff66}
+.player-card-meta {min-width:0;display:grid;gap:4px}
+.player-card-meta h3 {margin:0;font-size:18px;display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.player-card-meta p {font-size:12px;color:var(--muted)}
+.player-stats-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-bottom:16px}
+.stat-tile {padding:10px 12px;border-radius:12px;background:#161524;border:1px solid var(--line);display:grid;gap:3px}
+.stat-tile span {font-size:11px;color:var(--muted)}
+.stat-tile b {font-size:18px;font-weight:800;line-height:1.2}
+.stat-tile small {font-size:11px;color:#9f99b8}
+.player-recent {display:grid;gap:7px}
+.recent-row {width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 12px;border-radius:11px;background:#222032;border:1px solid var(--line);border-left:3px solid #6b6685;text-align:left;white-space:normal}
+.recent-row.gain {border-left-color:var(--gain)}
+.recent-row.loss {border-left-color:var(--loss)}
+.recent-row:hover {filter:brightness(1.12)}
+.recent-meta {display:grid;gap:2px;min-width:0}
+.recent-meta strong {font-size:13px;color:#f1edff}
+.recent-meta small {font-size:11px;color:var(--muted)}
+.player-recent-empty {padding:20px 12px;text-align:center;font-size:12px;color:var(--muted);background:#161524;border-radius:12px;border:1px solid var(--line)}
+
+@media (max-width:740px) {
+  .winner-cards .playing {font-size:17px}
+  .member.result-member .mini.best-five .playing {font-size:17px}
+  .result-hand .mini.best-five {gap:3px}
+  .avatar-grid {grid-template-columns:repeat(auto-fill,minmax(56px,1fr))}
+  .player-stats-grid {gap:7px}
+  .stat-tile b {font-size:16px}
+}

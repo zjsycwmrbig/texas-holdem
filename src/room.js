@@ -1,5 +1,6 @@
 import { LanPeer } from './lib/lan-webrtc.js'
 import { view, validMove } from './poker.js'
+import { pickRandomName, validTemplate } from './names.js'
 
 export const nickname = (s) =>
   typeof s === 'string'
@@ -35,6 +36,9 @@ export class Room {
     signalClass = null,
     uid = '',
     name,
+    avatarKey = '',
+    nameTemplate = 'normal',
+    autoName = false,
     code,
     graceMs = 20000,
     turnGraceMs = 12000,
@@ -48,6 +52,9 @@ export class Room {
     this.host = !code
     this.code = code
     this.name = name
+    this.avatarKey = typeof avatarKey === 'string' ? avatarKey.trim().slice(0, 16) : ''
+    this.nameTemplate = validTemplate(nameTemplate)
+    this.autoName = !!autoName
     this.brokerUrl = brokerUrl || ''
     this.forceRelay = !!forceRelay
     this.graceMs = graceMs
@@ -94,7 +101,14 @@ export class Room {
         this._guestReconnectAttempt = 0
         this.reconnecting = false
         this.lastRev = 0
-        this.peer.sendTo(peerId, { type: 'hello', uid: this.uid, name: this.name })
+        this.peer.sendTo(peerId, {
+          type: 'hello',
+          uid: this.uid,
+          name: this.name,
+          avatarKey: this.avatarKey,
+          nameTemplate: this.nameTemplate,
+          autoName: this.autoName,
+        })
         this.status(this.diag)
       },
       onPeerLeave: (peerId) => this.leave(peerId),
@@ -143,7 +157,15 @@ export class Room {
       reconnecting: false,
     }
     if (this.host) {
-      this.roster.push({ id: this.id, kind: 'human', name, avatar: 0, online: true })
+      this.roster.push({
+        id: this.id,
+        kind: 'human',
+        name,
+        avatar: 0,
+        avatarKey: this.avatarKey,
+        team: 0,
+        online: true,
+      })
     }
   }
 
@@ -213,6 +235,42 @@ export class Room {
     return this.peer.sendTo(this.peer.hostId, { type: 'sync-req' })
   }
 
+  updateProfile({ name, avatarKey, team, targetIndex } = {}) {
+    if (this.closed || this.game) return false
+    const cleanName = typeof name === 'string' ? nickname(name) : ''
+    const hasAvatar = typeof avatarKey === 'string'
+    const cleanAvatar = hasAvatar ? avatarKey.trim().slice(0, 16) : undefined
+    const validTeam = team === 0 || team === 1 ? team : undefined
+
+    if (this.host) {
+      const idx = Number.isInteger(targetIndex) ? targetIndex : 0
+      const member = this.roster[idx]
+      if (!member) return false
+      if (cleanName) member.name = cleanName
+      if (hasAvatar) member.avatarKey = cleanAvatar
+      if (validTeam !== undefined) member.team = validTeam
+      if (idx === 0) {
+        if (cleanName) this.name = cleanName
+        if (hasAvatar) this.avatarKey = cleanAvatar
+      }
+      this.sync()
+      return true
+    }
+
+    if (cleanName) {
+      this.name = cleanName
+      this.autoName = false
+    }
+    if (hasAvatar) this.avatarKey = cleanAvatar
+    if (!this.peer.hostId) return false
+    return this.peer.sendTo(this.peer.hostId, {
+      type: 'profile',
+      ...(cleanName ? { name: cleanName } : {}),
+      ...(hasAvatar ? { avatarKey: cleanAvatar } : {}),
+      ...(validTeam !== undefined ? { team: validTeam } : {}),
+    })
+  }
+
   receive(data, peerId) {
     if (this.closed || !data) return
     if (!this.host) {
@@ -231,6 +289,11 @@ export class Room {
         this.reconnecting = false
         this.roster = data.roster
         this.teams = data.teams
+        const mine = data.roster.find((p) => p.id === this.id)
+        if (mine) {
+          this.name = mine.name
+          this.avatarKey = mine.avatarKey || ''
+        }
         this.update()
       }
       if (data.type === 'state' && data.game?.players?.some((p) => p.id === this.id)) {
@@ -293,6 +356,7 @@ export class Room {
         this.peerMap.set(peerId, playerUid)
         existing.online = true
         if (nickname(data.name)) existing.name = nickname(data.name)
+        if (typeof data.avatarKey === 'string') existing.avatarKey = data.avatarKey.trim().slice(0, 16)
         this.sync()
         return
       }
@@ -303,13 +367,34 @@ export class Room {
       }
       this.uidPeer.set(playerUid, peerId)
       this.peerMap.set(peerId, playerUid)
+      const taken = this.roster.map((p) => p.name)
+      let guestName = nickname(data.name) || '好友'
+      if (taken.includes(guestName) && (data.autoName || guestName === '玩家' || guestName === '好友')) {
+        guestName = pickRandomName(validTemplate(data.nameTemplate || this.nameTemplate), taken)
+      }
+      const redCount = this.roster.filter((p) => (p.team ?? 0) === 0).length
+      const blueCount = this.roster.length - redCount
       this.roster.push({
         id: playerUid,
         kind: 'human',
-        name: nickname(data.name) || '好友',
+        name: guestName,
         avatar: this.freeAvatar(),
+        avatarKey: typeof data.avatarKey === 'string' ? data.avatarKey.trim().slice(0, 16) : '',
+        team: redCount <= blueCount ? 0 : 1,
         online: true,
       })
+      this.sync()
+      return
+    }
+
+    if (data.type === 'profile' && !this.game) {
+      const uid = this.peerMap.get(peerId) || peerId
+      const member = this.roster.find((p) => p.id === uid)
+      if (!member) return
+      const cleanName = nickname(data.name)
+      if (cleanName) member.name = cleanName
+      if (typeof data.avatarKey === 'string') member.avatarKey = data.avatarKey.trim().slice(0, 16)
+      if (data.team === 0 || data.team === 1) member.team = data.team
       this.sync()
       return
     }

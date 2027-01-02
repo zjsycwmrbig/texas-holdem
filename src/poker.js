@@ -94,6 +94,50 @@ export function evaluate(cards) {
 }
 
 export const handName = (cards) => hands[Math.floor(evaluate(cards) / 15 ** 5)]
+
+function orderBestFive(cards, kind) {
+  const counts = new Map()
+  for (const c of cards) counts.set(rank(c), (counts.get(rank(c)) || 0) + 1)
+  // Wheel straight (A-2-3-4-5): place Ace at the low end.
+  if (kind === 4 || kind === 8) {
+    const vals = cards.map(rank)
+    if (vals.includes(14) && vals.includes(2) && vals.includes(5)) {
+      return [...cards].sort((a, b) => (rank(b) === 14 ? 1 : rank(b)) - (rank(a) === 14 ? 1 : rank(a)))
+    }
+  }
+  return [...cards].sort((a, b) => {
+    const diff = counts.get(rank(b)) - counts.get(rank(a))
+    return diff || rank(b) - rank(a)
+  })
+}
+
+export function bestFive(cards) {
+  const valid = (cards || []).filter((c) => typeof c === 'string' && c.length === 2)
+  if (!valid.length) return { name: '高牌', score: 0, cards: [] }
+  if (valid.length <= 5) {
+    const score = evaluate(valid)
+    const kind = Math.floor(score / 15 ** 5)
+    return { name: hands[kind], score, cards: orderBestFive(valid, kind) }
+  }
+  let bestScore = -1
+  let bestCombo = valid.slice(0, 5)
+  const n = valid.length
+  for (let a = 0; a < n - 4; a++)
+    for (let b = a + 1; b < n - 3; b++)
+      for (let c = b + 1; c < n - 2; c++)
+        for (let d = c + 1; d < n - 1; d++)
+          for (let e = d + 1; e < n; e++) {
+            const combo = [valid[a], valid[b], valid[c], valid[d], valid[e]]
+            const sc = evaluate(combo)
+            if (sc > bestScore) {
+              bestScore = sc
+              bestCombo = combo
+            }
+          }
+  const kind = Math.floor(bestScore / 15 ** 5)
+  return { name: hands[kind], score: bestScore, cards: orderBestFive(bestCombo, kind) }
+}
+
 export const pot = (g) => roundChips(g.players.reduce((n, p) => n + p.paid, 0))
 
 function shuffled() {
@@ -137,7 +181,7 @@ export function deal(
   // Only the introductory example has a fixed hand and flop. Everything else is shuffled.
   const example = ['As', 'Qs', 'Qh', '8s', '4c']
   if (lesson) cards.splice(0, cards.length, ...cards.filter((c) => !example.includes(c)))
-  const players = roster.map(({ id, name, kind, avatar, style, team, stack, net, online, autoPilot }, i) => {
+  const players = roster.map(({ id, name, kind, avatar, avatarKey, style, team, stack, net, online, autoPilot }, i) => {
     const hasStack = typeof stack === 'number' && Number.isFinite(stack)
     const resolvedStack =
       normBreaker.mode === 'zero'
@@ -152,6 +196,7 @@ export function deal(
       name,
       kind,
       avatar,
+      avatarKey: typeof avatarKey === 'string' ? avatarKey : '',
       style,
       team,
       online: online !== false,

@@ -1,4 +1,4 @@
-import { handName, pot } from './poker.js'
+import { bestFive, handName, pot, roundChips, toCents } from './poker.js'
 
 export const MAX_HISTORY = 100
 
@@ -16,25 +16,28 @@ export function buildRecord(g, seat, room, now = Date.now()) {
   if (!me) return null
   const totalPot = pot(g)
   const myPayout = g.result.payouts[seat] || 0
-  const myDelta = myPayout - me.paid
+  const myDelta = roundChips(myPayout - me.paid)
   const winnerSet = new Set(g.result.pots.filter((v) => !v.refund).flatMap((v) => v.winners))
   const winners = [...winnerSet].map((i) => g.players[i].name)
   const players = g.players.map((p, i) => {
     const show = i === seat || (g.result.showdown && !p.folded)
     const payout = g.result.payouts[i] || 0
+    const best = show && !p.folded && p.hole?.length === 2 ? bestFive([...p.hole, ...g.board]) : null
     return {
       name: p.name,
       avatar: p.avatar,
+      avatarKey: p.avatarKey || '',
       isMe: i === seat,
       kind: p.kind,
       team: p.team,
       folded: p.folded,
       winner: winnerSet.has(i),
       hole: show && p.hole?.length === 2 ? [...p.hole] : [],
-      hand: p.folded ? '弃牌' : show && p.hole?.length === 2 ? handName([...p.hole, ...g.board]) : '未亮牌',
+      bestCards: best ? best.cards : [],
+      hand: p.folded ? '弃牌' : best ? best.name : show && p.hole?.length === 2 ? handName([...p.hole, ...g.board]) : '未亮牌',
       paid: p.paid,
       payout,
-      delta: payout - p.paid,
+      delta: roundChips(payout - p.paid),
     }
   })
   return {
@@ -86,9 +89,48 @@ export function appendHistory(list, record) {
 export function summarizeHistory(list) {
   const items = sanitizeHistory(list)
   const total = items.length
-  const wins = items.filter((item) => item.delta > 0).length
-  const losses = items.filter((item) => item.delta < 0).length
-  const net = items.reduce((sum, item) => sum + item.delta, 0)
+  const wins = items.filter((item) => toCents(item.delta) > 0).length
+  const losses = items.filter((item) => toCents(item.delta) < 0).length
+  const net = roundChips(items.reduce((sum, item) => sum + item.delta, 0))
   const winRate = total ? Math.round((wins / total) * 100) : 0
   return { total, wins, losses, net, winRate }
+}
+
+// Compute local-only historical performance for a specific table player (matched by name or isMe).
+export function playerLocalStats(player, records = []) {
+  const items = sanitizeHistory(records)
+  const matches = []
+  for (let i = 0; i < items.length; i++) {
+    const rec = items[i]
+    const entry = rec.players.find((p) => (player.isMe ? p.isMe : p.name === player.name))
+    if (!entry) continue
+    matches.push({
+      historyIndex: i,
+      ts: rec.ts,
+      handNumber: rec.handNumber,
+      mode: rec.mode,
+      pot: rec.pot,
+      hand: entry.hand || '未知',
+      delta: roundChips(entry.delta || 0),
+      winner: !!entry.winner,
+      folded: !!entry.folded,
+    })
+  }
+  const total = matches.length
+  const wins = matches.filter((m) => toCents(m.delta) > 0).length
+  const losses = matches.filter((m) => toCents(m.delta) < 0).length
+  const net = roundChips(matches.reduce((s, m) => s + m.delta, 0))
+  const bestWin = matches.reduce((mx, m) => (m.delta > mx ? m.delta : mx), 0)
+  const worstLoss = matches.reduce((mn, m) => (m.delta < mn ? m.delta : mn), 0)
+  const winRate = total ? Math.round((wins / total) * 100) : 0
+  return {
+    total,
+    wins,
+    losses,
+    winRate,
+    net,
+    bestWin,
+    worstLoss,
+    recent: matches.slice(0, 5),
+  }
 }

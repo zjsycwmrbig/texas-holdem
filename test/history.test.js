@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { deal, act } from '../src/poker.js'
-import { buildRecord, appendHistory, summarizeHistory, MAX_HISTORY } from '../src/history.js'
+import { deal, act, legal } from '../src/poker.js'
+import { buildRecord, appendHistory, summarizeHistory, playerLocalStats, MAX_HISTORY } from '../src/history.js'
 
 function sampleRoster() {
   return [
@@ -48,4 +48,32 @@ test('appendHistory caps length and summarizeHistory computes totals', () => {
   assert.equal(stats.losses, 50)
   assert.equal(stats.winRate, 50)
   assert.equal(stats.net, 50 * 100 - 50 * 40)
+})
+
+test('buildRecord stores best 5 cards on showdown and playerLocalStats aggregates local records', () => {
+  const g = deal(sampleRoster(), { number: 1, bb: 20 })
+  while (!g.result) {
+    const l = legal(g)
+    act(g, g.actor, { type: l.call > 0 ? 'call' : 'check' })
+  }
+  assert.equal(g.result.showdown, true)
+  const rec = buildRecord(g, 0, null, 1700000005000)
+  assert.ok(rec)
+  for (const p of rec.players) {
+    assert.equal(p.bestCards.length, 5, 'revealed showdown players must store 5 bestCards')
+  }
+
+  const history = [rec]
+  const myStats = playerLocalStats({ name: '五条悟', isMe: true }, history)
+  assert.equal(myStats.total, 1)
+  assert.equal(myStats.recent.length, 1)
+  assert.equal(myStats.recent[0].historyIndex, 0)
+
+  const rivalStats = playerLocalStats({ name: '两面宿傩', isMe: false }, history)
+  assert.equal(rivalStats.total, 1)
+  assert.equal(rivalStats.net, rec.players[1].delta)
+
+  const ghostStats = playerLocalStats({ name: '不存在的人', isMe: false }, history)
+  assert.equal(ghostStats.total, 0)
+  assert.deepEqual(ghostStats.recent, [])
 })
