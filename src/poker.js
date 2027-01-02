@@ -164,6 +164,11 @@ function log(g, seat, label, amount = 0) {
   g.players[seat].last = { label, amount }
 }
 
+// Starting left of the button also gives the heads-up button the last card.
+export function dealOrder(size, dealer) {
+  return Array.from({ length: size * 2 }, (_, i) => (dealer + 1 + i) % size)
+}
+
 export function deal(
   roster,
   { number = 1, dealer = 0, bb = 20, buyIn = 2000, teams = false, lesson = false, breaker } = {}
@@ -203,7 +208,7 @@ export function deal(
       autoPilot: !!autoPilot,
       stack: resolvedStack,
       net: roundChips(net || 0),
-      hole: lesson && !i ? example.slice(0, 2) : cards.splice(0, 2),
+      hole: [],
       bet: 0,
       paid: 0,
       actedAt: null,
@@ -211,7 +216,12 @@ export function deal(
       last: null,
     }
   })
-  if (lesson) cards.unshift(...example.slice(2))
+  for (const seat of dealOrder(size, dealer)) {
+    const hand = players[seat].hole
+    hand.push(lesson && !seat ? example[hand.length] : cards.shift())
+  }
+  // Leave a random burn above the fixed tutorial flop.
+  if (lesson) cards.splice(1, 0, ...example.slice(2))
   const sbSeat = size === 2 ? dealer : (dealer + 1) % size
   const bbSeat = (sbSeat + 1) % size
   const g = {
@@ -226,6 +236,8 @@ export function deal(
     lesson,
     players,
     cards,
+    burned: [],
+    muck: [],
     board: [],
     street: 0,
     target: normBb,
@@ -306,6 +318,8 @@ export function act(g, seat, move) {
     label
   if (move.type === 'fold') {
     p.folded = true
+    // Keep the original hole reference for the owner's private hand review.
+    g.muck.push(p.hole)
     label = '弃牌'
   } else if (move.type === 'check') {
     label = '过牌'
@@ -342,6 +356,7 @@ function advance(g, after) {
     }
     if (g.street === 3) return settle(g, true)
     g.street++
+    g.burned.push(g.cards.shift())
     g.board.push(...g.cards.splice(0, g.street === 1 ? 3 : 1))
     g.target = 0
     g.minRaise = g.bb
@@ -461,7 +476,7 @@ function settle(g, showdown) {
 
 // This is the only game snapshot sent to a player. Never transmit deck order, even after showdown.
 export function view(g, seat) {
-  const { cards, ...state } = g
+  const { cards, burned, muck, ...state } = g
   return {
     ...state,
     players: g.players.map((p, i) => {

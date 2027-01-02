@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { deal, act, legal, pot, view, nextHand, evaluate, handName, bestFive, distribute } from '../src/poker.js'
+import { deal, dealOrder, act, legal, pot, view, nextHand, evaluate, handName, bestFive, distribute } from '../src/poker.js'
 
 const roster = (n) => Array.from({ length: n }, (_, id) => ({ id }))
 const play = (g, type, to) => act(g, g.actor, { type, to })
@@ -59,6 +59,33 @@ test('lesson plays live from the flop, advances to normal play', () => {
   assert.equal(next.street, 0)
 })
 
+test('deal clockwise twice, burn before each street and keep discards private', () => {
+  assert.deepEqual(dealOrder(4, 2), [3, 0, 1, 2, 3, 0, 1, 2])
+  assert.deepEqual(dealOrder(2, 0), [1, 0, 1, 0])
+  const g = deal(roster(3))
+  const top = g.cards.slice(0, 8)
+  play(g, 'fold')
+  assert.deepEqual(g.muck, [g.players[0].hole])
+  play(g, 'call')
+  play(g, 'check')
+  assert.deepEqual(g.burned, [top[0]])
+  assert.deepEqual(g.board, top.slice(1, 4))
+  while (!g.result) play(g, 'check')
+  assert.deepEqual(g.burned, [top[0], top[4], top[6]])
+  assert.deepEqual(g.board, [top[1], top[2], top[3], top[5], top[7]])
+  const other = view(g, 1)
+  for (const key of ['muck', 'burned', 'cards']) assert.equal(key in other, false)
+  assert.deepEqual(other.players[0].hole, [])
+  assert.deepEqual(view(g, 0).players[0].hole, g.muck[0])
+  const next = nextHand(g)
+  assert.deepEqual(next.burned, [])
+  assert.deepEqual(next.muck, [])
+  play(next, 'fold')
+  play(next, 'fold')
+  assert.equal(next.burned.length, 0)
+  assert.equal(next.cards.length, 46)
+})
+
 test('heads-up button posts small blind and acts last postflop', () => {
   const g = deal(roster(2))
   assert.equal(g.actor, 0)
@@ -72,6 +99,7 @@ test('heads-up button posts small blind and acts last postflop', () => {
   assert.equal(view(g, 0).players[1].hole.length, 0)
   const short = deal([{ stack: 50 }, { stack: 5 }])
   assert.ok(short.result?.showdown)
+  assert.equal(short.burned.length, 3)
 })
 
 test('a short all-in cannot reopen a raise, but cumulative short raises can', () => {
@@ -120,7 +148,11 @@ test('random legal games finish, conserve chips, and hide all private informatio
       g.players.reduce((n, p) => n + p.stack, 0),
       ps.reduce((n, p) => n + p.stack, 0)
     )
-    assert.equal(new Set([...g.cards, ...g.board, ...g.players.flatMap((p) => p.hole)]).size, 52)
+    const live = g.players.filter((p) => !p.folded).flatMap((p) => p.hole)
+    const all = [...g.cards, ...g.board, ...g.burned, ...g.muck.flat(), ...live]
+    assert.equal(g.burned.length, g.street)
+    assert.equal(all.length, 52)
+    assert.equal(new Set(all).size, 52)
   }
 })
 

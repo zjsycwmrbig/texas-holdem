@@ -20,7 +20,7 @@ test('the guided hand follows the practice game through payout', () => {
   act(g, 0, { type: 'call' })
   assert.ok(guidePage(4, '').includes(`底池变成 ${pot(g)}`))
   g.players[4].hole = ['Kd', 'Qc']
-  g.cards = ['6d', '2s']
+  g.cards = ['3h', '6d', 'Jc', '2s']
   for (let i = 1; i <= 3; i++) act(g, i, { type: 'fold' })
   for (let i = 0; i < 4; i++) act(g, g.actor, { type: 'check' })
   for (const [seat, five] of [

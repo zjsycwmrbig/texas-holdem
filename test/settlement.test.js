@@ -35,7 +35,7 @@ function headsUp() {
   const g = deal([{ id: 'a', name: '甲' }, { id: 'b', name: '乙' }])
   g.players[0].hole = ['As', '3c']
   g.players[1].hole = ['Kd', '4s']
-  g.cards = ['Qh', '9s', '2d', 'Qc', '9h']
+  g.cards = ['7s', 'Qh', '9s', '2d', 'Tc', 'Qc', '5c', '9h']
   return g
 }
 
