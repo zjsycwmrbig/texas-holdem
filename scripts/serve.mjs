@@ -62,7 +62,7 @@ const server = createServer(async (req, res) => {
     const { pathname, searchParams } = new URL(req.url, 'http://localhost')
     if (pathname === '/signal') return await signal(req, res, searchParams.get('room'))
     const path = pathname === '/' ? 'index.html' : pathname.slice(1)
-    if (!/^(index\.html|game\.manifest\.json|assets\/[\w-]+\.svg|src\/(lib\/)?[\w-]+\.(css|js))$/.test(path))
+    if (!/^(index\.html|game\.manifest\.json|assets\/[\w-]+\.svg|src\/titles\.config\.js|src\/(lib\/)?[\w-]+\.(css|js))$/.test(path))
       return fail(res, 404)
     let data = await readFile(root + path, 'utf8')
     if (path === 'index.html') {
