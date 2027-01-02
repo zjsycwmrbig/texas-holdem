@@ -4,6 +4,8 @@ import { escape, signed, team, scores, num, who, meTag, deltaTone, deltaScale, b
 import { official, defaultModel, styles } from './ai.js'
 import { bestFive, handName, pot, roundChips, toCents } from './poker.js'
 import { TEMPLATE_OPTIONS } from './names.js'
+import { evaluateTitle } from './titles.js'
+import { TITLE_RULES, TITLE_TIERS } from './titles.config.js'
 
 export const head = (title, content) =>
   `<div class="dialog-head"><h2 id="title">${title}</h2><button data-do="close" class="icon-btn" aria-label="关闭">${icon(
@@ -205,12 +207,18 @@ export function settingsPage(profile) {
       <label class="toggle"><input type="checkbox" id="prefTips" ${
         profile.tips ? 'checked' : ''
       }>显示新手提示（关闭后隐藏右侧提示区）</label>
-      <label class="toggle"><input type="checkbox" id="prefSound" ${
-        profile.sound !== false ? 'checked' : ''
-      }>开启声音反馈（发牌、下注、轮到你、结算）</label>
-      <label class="toggle"><input type="checkbox" id="prefAnim" ${
-        profile.anim !== false ? 'checked' : ''
-      }>开启发牌、亮牌与结算动画</label>
+      <div class="toggle-with-btn">
+        <label class="toggle"><input type="checkbox" id="prefSound" ${
+          profile.sound !== false ? 'checked' : ''
+        }>开启声音反馈（发牌、下注、结算）</label>
+        <button type="button" class="chip-pick" data-do="testSound">🔊 试听</button>
+      </div>
+      <div class="toggle-with-btn">
+        <label class="toggle"><input type="checkbox" id="prefAnim" ${
+          profile.anim !== false ? 'checked' : ''
+        }>开启发牌、亮牌与结算动画</label>
+        <button type="button" class="chip-pick" data-do="titles">🏆 称号图鉴</button>
+      </div>
     </div>
     <h3>学习进度</h3><p>本机已完成 ${
       profile.progress.length
@@ -440,12 +448,54 @@ function potLine(entry, index, names) {
   return `<p>${label} · ${num(entry.amount)}　${names.join('、')}${suffix}</p>`
 }
 
+function titleStyleVars(style) {
+  return `--t-bg:${style.bg};--t-border:${style.border};--t-accent:${style.accent};--t-glow:${style.glow};--t-badge-bg:${style.badgeBg};--t-badge-text:${style.badgeText}`
+}
+
+export function titleBannerHtml(verdict) {
+  if (!verdict?.rule) return ''
+  const { rule, tierInfo, insight, tags, ctx } = verdict
+  const missedCards =
+    (ctx?.missedWin || ctx?.missedSplit || ctx?.foldedStrongHand) && ctx?.myBest?.cards?.length
+      ? (() => {
+          const holeSet = new Set(ctx.myHole || [])
+          return `<div class="title-missed-compare">
+            <small>若未弃牌你的成牌（${escape(ctx.myBest.name)}）：</small>
+            <div class="mini best-five">${ctx.myBest.cards
+              .map((c) => card(c, holeSet.has(c) ? 'from-hole' : ''))
+              .join('')}</div>
+          </div>`
+        })()
+      : ''
+  return `<div class="title-banner fx-${escape(rule.style.fx)}" style="${titleStyleVars(rule.style)}">
+    <div class="title-fx-layer" aria-hidden="true"></div>
+    <div class="title-banner-top">
+      <span class="title-emblem" aria-hidden="true">${rule.emblem}</span>
+      <div class="title-heading">
+        <div class="title-name-row">
+          <strong class="title-name">${escape(rule.name)}</strong>
+          <span class="title-tier-pill">${escape(tierInfo.label)}</span>
+        </div>
+        <p class="title-tagline">${escape(rule.tagline)}</p>
+      </div>
+    </div>
+    ${insight ? `<div class="title-insight">${escape(insight)}</div>` : ''}
+    ${
+      tags?.length
+        ? `<div class="title-tags">${tags.map((t) => `<span>${escape(t)}</span>`).join('')}</div>`
+        : ''
+    }
+    ${missedCards}
+  </div>`
+}
+
 export function summary(g, me) {
   const ps = g.players
   const meIdx = ps.indexOf(me)
   const totalPot = pot(g)
   const myPayout = g.result.payouts[meIdx] || 0
   const myDelta = roundChips(myPayout - me.paid)
+  const verdict = evaluateTitle(g, meIdx)
   const rows = ps.map((p, i) => {
     const show = p.id === me.id || (g.result.showdown && !p.folded)
     const payout = g.result.payouts[i] || 0
@@ -475,7 +525,8 @@ export function summary(g, me) {
         )
         .join('<br>')}</div>`
     : ''
-  return `${pnlHero(myDelta, me.paid, myPayout, totalPot)}
+  return `${titleBannerHtml(verdict)}
+    ${pnlHero(myDelta, me.paid, myPayout, totalPot)}
     ${triggerBox}
     ${g.teams ? '<div class="scores">' + scores(g) + '</div>' : ''}
     <div class="members">${rows.map((r) => playerResultRow(r, maxDelta, g.teams)).join('')}</div>
@@ -495,6 +546,125 @@ export function summary(g, me) {
         ? '当前为保护熔断模式，按累计净胜触发止损/止盈保护。'
         : '筹码归零会在下一手补齐初始筹码，累计净胜保留。'
     }</p>`
+}
+
+export function settlementOverlayHtml(g, seatIdx, room, verdict, { demo = false } = {}) {
+  const ps = g.players
+  const me = ps[seatIdx]
+  const totalPot = pot(g)
+  const myPayout = g.result.payouts[seatIdx] || 0
+  const myDelta = roundChips(myPayout - me.paid)
+  const winners = [...new Set(g.result.pots.filter((v) => !v.refund).flatMap((v) => v.winners))]
+  const winnerText = winners.map((i) => escape(ps[i].name)).join('、')
+  const leadWinner = ps[winners[0]]
+  const leadWinDelta = leadWinner ? roundChips((g.result.payouts[winners[0]] || 0) - leadWinner.paid) : 0
+  const winBest =
+    g.result.showdown && leadWinner?.hole?.length === 2
+      ? bestFive([...leadWinner.hole, ...g.board])
+      : null
+  const winHoleSet = new Set(leadWinner?.hole || [])
+  const winCardsHtml = winBest?.cards?.length
+    ? `<div class="mini best-five settle-win-cards">${winBest.cards
+        .map((c) => card(c, winHoleSet.has(c) ? 'from-hole' : ''))
+        .join('')}</div>`
+    : ''
+
+  const rows = ps.map((p, i) => {
+    const show = i === seatIdx || (g.result.showdown && !p.folded)
+    const payout = g.result.payouts[i] || 0
+    const best = show && !p.folded && p.hole?.length === 2 ? bestFive([...p.hole, ...g.board]) : null
+    return {
+      name: p.name,
+      avatar: p.avatar,
+      avatarKey: p.avatarKey || '',
+      isMe: i === seatIdx,
+      team: p.team,
+      folded: p.folded,
+      hole: show ? p.hole : [],
+      bestCards: best ? best.cards : [],
+      hand: p.folded ? '弃牌' : best ? best.name : show ? handName([...p.hole, ...g.board]) : '未亮牌',
+      delta: roundChips(payout - p.paid),
+    }
+  })
+  const maxDelta = Math.max(totalPot, ...rows.map((r) => Math.abs(r.delta)), 0.01)
+  const guest = !!(room && !room.host)
+  const triggered = (g.result.triggers || []).length > 0
+
+  return `<div class="settle-card" style="${titleStyleVars(verdict.rule.style)}">
+    <div class="settle-topbar">
+      <span class="settle-hand-tag">${demo ? '效果预览 · 模拟牌局' : `第 ${g.number} 手结算`}</span>
+      <div class="settle-top-btns">
+        <button type="button" class="settle-skip-btn" data-do="skipSettleAnim">跳过动画 ⏭</button>
+        <button type="button" class="icon-btn" data-do="closeSettle" aria-label="关闭结算">${icon('close', 20)}</button>
+      </div>
+    </div>
+    <div class="settle-scroll">
+      <div class="settle-stage st-1">
+        ${titleBannerHtml(verdict)}
+      </div>
+      <div class="settle-stage st-2 settle-spotlight">
+        <div class="settle-winner-box">
+          <div class="settle-winner-head">
+            ${leadWinner ? pixelAvatar(leadWinner.name, '', leadWinner.avatarKey) : ''}
+            <div>
+              <small>本手赢家</small>
+              <strong>${winnerText} 获胜</strong>
+              <span>${winBest ? `以「${escape(winBest.name)}」赢下底池 ${num(totalPot)}（净赢 ${signed(leadWinDelta)}）` : `对手全部弃牌，收下底池 ${num(totalPot)}（净赢 ${signed(leadWinDelta)}）`}</span>
+            </div>
+          </div>
+          ${winCardsHtml}
+        </div>
+        ${pnlHero(myDelta, me.paid, myPayout, totalPot)}
+      </div>
+      <div class="settle-stage st-3">
+        <div class="settle-section-title">全员牌型与盈亏详情</div>
+        <div class="members">${rows.map((r) => playerResultRow(r, maxDelta, g.teams)).join('')}</div>
+      </div>
+    </div>
+    <div class="settle-stage st-4 settle-footer">
+      ${
+        demo
+          ? `<button type="button" class="secondary" data-do="replayDemoTitle" data-id="${escape(
+              verdict.rule.id
+            )}">重播动画</button>
+             <button type="button" class="secondary" data-do="titles">返回图鉴</button>
+             <button type="button" class="primary" data-do="closeSettle">关闭预览</button>`
+          : `<button type="button" class="secondary" data-do="closeSettle">回牌桌</button>
+             ${
+               guest
+                 ? '<button type="button" class="primary" data-do="openResultFromOverlay">完整详情</button>'
+                 : triggered
+                 ? '<button type="button" class="primary" data-do="nextResetFromOverlay">重置触线继续</button>'
+                 : '<button type="button" class="primary" data-do="nextFromOverlay">下一手 ' + icon('right', 16) + '</button>'
+             }`
+      }
+    </div>
+  </div>`
+}
+
+export function titleGalleryPage() {
+  const cards = TITLE_RULES.map((rule) => {
+    const tierInfo = TITLE_TIERS[rule.tier] || TITLE_TIERS.steady
+    return `<div class="gallery-card fx-${escape(rule.style.fx)}" style="${titleStyleVars(rule.style)}">
+      <div class="gallery-card-head">
+        <span class="gallery-emblem">${rule.emblem}</span>
+        <div class="gallery-meta">
+          <div class="title-name-row">
+            <strong>${escape(rule.name)}</strong>
+            <span class="title-tier-pill">${escape(tierInfo.label)}</span>
+          </div>
+          <small class="gallery-fx">动效：${escape(rule.style.fx)} · 优先级 ${rule.priority}</small>
+        </div>
+        <button type="button" class="chip-pick gallery-preview-btn" data-do="previewTitle" data-id="${escape(
+          rule.id
+        )}">▶ 预览</button>
+      </div>
+      <p class="gallery-cond"><b>触发条件：</b>${escape(rule.condition)}</p>
+      <p class="gallery-quote">“${escape(rule.tagline)}”</p>
+    </div>`
+  }).join('')
+  return `<p>所有结算称号、触发条件与视觉动效均独立配置于 <code>src/titles.config.js</code>，严格基于当前玩家本地可见牌面判定。点击任意称号右侧「▶ 预览」即可现场体验对应结算动画与音效。</p>
+    <div class="title-gallery">${cards}</div>`
 }
 
 export function historyDetail(rec) {

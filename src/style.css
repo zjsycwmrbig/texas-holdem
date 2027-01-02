@@ -880,3 +880,124 @@ body.no-anim *,body.no-anim *::before,body.no-anim *::after {animation:none !imp
   .player-stats-grid {gap:7px}
   .stat-tile b {font-size:16px}
 }
+
+/* ============================================================
+   Mobile table anti-jump lock & desktop bar stabilization
+   ============================================================ */
+#actions {min-height:114px}
+@media (max-width:740px) {
+  #table {height:auto;min-height:0;grid-template-rows:36px clamp(370px,53svh,465px) auto;gap:6px}
+  #actions {position:relative;z-index:5;min-height:124px;height:auto}
+}
+
+/* Mini title pill & missed-win note on bottom settlement bar */
+.mini-title-pill {font-style:normal;display:inline-flex;align-items:center;gap:3px;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:800;margin-left:6px;vertical-align:1px;box-shadow:0 2px 8px #0006}
+.missed-win-note {color:#ff94aa;font-size:12px;font-weight:650}
+.toggle-with-btn {display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px}
+.toggle-with-btn .toggle {margin-top:0}
+
+/* ============================================================
+   Themed Title Banner (shared by Settlement Overlay & Summary)
+   ============================================================ */
+.title-banner {position:relative;overflow:hidden;border-radius:18px;padding:16px 18px;margin-bottom:14px;background:var(--t-bg);border:1.5px solid var(--t-border);box-shadow:0 10px 34px var(--t-glow),inset 0 1px 0 #ffffff2a}
+.title-fx-layer {position:absolute;inset:0;pointer-events:none;z-index:0}
+.title-banner>*:not(.title-fx-layer) {position:relative;z-index:1}
+.title-banner-top {display:flex;align-items:center;gap:14px}
+.title-emblem {width:52px;height:52px;border-radius:15px;display:grid;place-items:center;font-size:28px;background:var(--t-badge-bg);color:var(--t-badge-text);box-shadow:0 6px 20px var(--t-glow);flex:none}
+.title-heading {min-width:0;display:grid;gap:4px}
+.title-name-row {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.title-name {font-size:24px;font-weight:900;letter-spacing:.05em;color:#fff;text-shadow:0 2px 12px var(--t-glow)}
+.title-tier-pill {display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:999px;font-size:11px;font-weight:800;background:var(--t-badge-bg);color:var(--t-badge-text)}
+.title-tagline {font-size:13px;color:var(--t-accent);line-height:1.5;margin:0}
+.title-insight {margin-top:11px;padding:9px 12px;border-radius:11px;background:#0a091566;border:1px solid #ffffff1c;color:#f5f2ff;font-size:13px;line-height:1.55;font-weight:600}
+.title-tags {display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
+.title-tags span {font-size:11px;font-weight:700;padding:3px 9px;border-radius:999px;background:#ffffff14;border:1px solid var(--t-border);color:var(--t-accent)}
+.title-missed-compare {margin-top:10px;padding-top:10px;border-top:1px dashed #ffffff26;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.title-missed-compare small {color:#ffd5de;font-size:12px;font-weight:650}
+.title-missed-compare .mini .playing {font-size:20px}
+
+/* Per-title Theme FX Animations */
+.fx-gold-rays .title-fx-layer {background:repeating-conic-gradient(from 0deg at 18% 50%, #ffe28a26 0 12deg, transparent 12deg 30deg);animation:fx-spin 16s linear infinite}
+.fx-neon-glitch {animation:fx-glitch-border 2.6s steps(2,end) infinite}
+.fx-neon-glitch .title-fx-layer {background:linear-gradient(105deg,transparent 25%,#c084fc38 45%,#38bdf844 55%,transparent 75%);background-size:220% 100%;animation:fx-sweep 2.2s ease-in-out infinite}
+.fx-emerald-pulse .title-fx-layer {background:radial-gradient(circle at 82% 20%,#34d39944,transparent 55%);animation:fx-breathe 2.4s ease-in-out infinite}
+.fx-shatter {animation:fx-shake .55s ease-out}
+.fx-shatter .title-fx-layer {background:linear-gradient(128deg,transparent 46%,#ff5c7c40 49%,transparent 52%),linear-gradient(35deg,transparent 60%,#ff5c7c2e 62%,transparent 65%)}
+.fx-amber-shake {animation:fx-shake .48s ease-out}
+.fx-star-burst .title-fx-layer {background:radial-gradient(circle at 85% 25%,#fde0474d 0,transparent 35%),radial-gradient(circle at 20% 80%,#a855f744 0,transparent 42%);animation:fx-breathe 2s ease-in-out infinite}
+.fx-crimson-burst .title-fx-layer {background:radial-gradient(circle at 50% 0,#fb718548,transparent 62%);animation:fx-breathe 1.8s ease-in-out infinite}
+.fx-ice-flash .title-fx-layer,.fx-sweep-shine .title-fx-layer {background:linear-gradient(115deg,transparent 32%,#ffffff24 50%,transparent 68%);background-size:240% 100%;animation:fx-sweep 2.8s ease-in-out infinite}
+.fx-frost-crack .title-fx-layer {background:linear-gradient(140deg,#93c5fd24 0,transparent 45%,transparent 70%,#60a5fa28 100%)}
+.fx-money-rain .title-fx-layer {background:repeating-linear-gradient(-45deg,transparent 0 18px,#34d39916 18px 26px)}
+.fx-iron-thud {animation:fx-thud .42s cubic-bezier(.22,1,.36,1)}
+.fx-shield-glow .title-fx-layer {background:radial-gradient(circle at 14% 50%,#2dd4bf38,transparent 55%)}
+.fx-soft-glow .title-fx-layer {background:radial-gradient(circle at 88% 15%,#d8b4fe2b,transparent 55%)}
+@keyframes fx-spin {to{transform:rotate(360deg)}}
+@keyframes fx-sweep {0%{background-position:130% 0}100%{background-position:-130% 0}}
+@keyframes fx-breathe {0%,100%{opacity:.55}50%{opacity:1}}
+@keyframes fx-shake {0%,100%{transform:translateX(0)}20%{transform:translateX(-6px) rotate(-.6deg)}45%{transform:translateX(5px) rotate(.5deg)}70%{transform:translateX(-3px)}}
+@keyframes fx-thud {0%{transform:scale(1.06)}60%{transform:scale(.97)}100%{transform:scale(1)}}
+@keyframes fx-glitch-border {0%,92%,100%{box-shadow:0 10px 34px var(--t-glow)}94%{box-shadow:-3px 0 22px #38bdf899,3px 0 22px #c084fc99}97%{box-shadow:3px 0 22px #38bdf899,-3px 0 22px #c084fc99}}
+
+/* ============================================================
+   Skip-able Settlement Showcase Overlay
+   ============================================================ */
+.settle-overlay[hidden] {display:none}
+.settle-overlay {position:fixed;inset:0;z-index:30;display:grid;place-items:center;padding:16px;background:#070614cc;backdrop-filter:blur(8px);animation:settle-fade .22s ease-out}
+.settle-card {width:min(580px,96vw);max-height:92svh;display:grid;grid-template-rows:auto minmax(0,1fr) auto;border-radius:24px;background:#171625;border:1.5px solid var(--t-border,#5a527a);box-shadow:0 28px 96px #000000cc,0 0 42px var(--t-glow,#8b5cf640);overflow:hidden}
+.settle-topbar {display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px 12px 20px;border-bottom:1px solid var(--line);background:#1b1a2b}
+.settle-hand-tag {font-size:13px;font-weight:700;color:#d6cff0;letter-spacing:.04em}
+.settle-top-btns {display:flex;align-items:center;gap:8px}
+.settle-skip-btn {height:32px;padding:0 13px;border-radius:999px;background:#352f4f;border:1px solid #a78bfa55;color:#efe9ff;font-size:12px;font-weight:700}
+.settle-skip-btn:hover {background:#483f6b}
+.settle-scroll {overflow:auto;padding:16px 20px 10px;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#49435e transparent}
+.settle-spotlight {display:grid;gap:12px}
+.settle-winner-box {padding:13px 15px;border-radius:15px;background:linear-gradient(135deg,#272042,#1b182e);border:1px solid #a584ff38;display:grid;gap:10px}
+.settle-winner-head {display:flex;align-items:center;gap:12px}
+.settle-winner-head .avatar {width:40px;height:40px;flex:none}
+.settle-winner-head small {display:block;font-size:11px;color:#b8b1d1}
+.settle-winner-head strong {display:block;font-size:16px;color:#fff;margin:1px 0 2px}
+.settle-winner-head span {display:block;font-size:12px;color:#d6c8ff}
+.settle-win-cards {justify-content:flex-start;gap:5px}
+.settle-win-cards .playing {font-size:24px}
+.settle-section-title {font-size:12px;font-weight:700;color:#b6afd0;letter-spacing:.06em;margin:12px 0 4px;text-transform:uppercase}
+.settle-footer {display:flex;align-items:center;justify-content:flex-end;gap:10px;padding:12px 20px 16px;border-top:1px solid var(--line);background:#1b1a2b}
+.settle-footer button {flex:1;max-width:200px}
+
+/* Staged reveal inside Settlement Overlay (instantly skipped by .skipped) */
+.settle-stage {animation:settle-rise .42s cubic-bezier(.22,1,.36,1) both}
+.st-1 {animation-delay:40ms}
+.st-2 {animation-delay:280ms}
+.st-3 {animation-delay:540ms}
+.st-4 {animation-delay:780ms}
+.settle-overlay.skipped .settle-stage,.settle-overlay.skipped .title-banner {animation:none !important;opacity:1 !important;transform:none !important}
+@keyframes settle-fade {from{opacity:0}to{opacity:1}}
+@keyframes settle-rise {from{opacity:0;transform:translateY(16px) scale(.97)}to{opacity:1;transform:none}}
+
+/* ============================================================
+   Title Gallery & Live Preview Dialog
+   ============================================================ */
+dialog:has(.title-gallery) {width:min(620px,96vw)}
+.title-gallery {display:grid;gap:11px;margin-top:14px}
+.gallery-card {position:relative;overflow:hidden;border-radius:15px;padding:13px 14px;background:var(--t-bg);border:1.5px solid var(--t-border);box-shadow:0 4px 18px var(--t-glow)}
+.gallery-card-head {display:flex;align-items:center;gap:10px}
+.gallery-emblem {width:38px;height:38px;border-radius:11px;display:grid;place-items:center;font-size:20px;background:var(--t-badge-bg);color:var(--t-badge-text);flex:none}
+.gallery-meta {min-width:0;flex:1}
+.gallery-meta strong {font-size:16px;color:#fff}
+.gallery-fx {display:block;font-size:11px;color:#c7c0df;margin-top:2px}
+.gallery-preview-btn {height:30px;padding:0 11px;background:#ffffff1c;border-color:var(--t-border);color:#fff;font-size:12px;flex-shrink:0}
+.gallery-preview-btn:hover {background:#ffffff30}
+.gallery-cond {font-size:12px !important;color:#eae6fa !important;line-height:1.55 !important;margin-top:9px !important}
+.gallery-quote {font-size:12px !important;color:var(--t-accent) !important;font-style:italic;margin-top:4px !important}
+
+@media (max-width:740px) {
+  .settle-overlay {padding:8px}
+  .settle-card {max-height:94svh;border-radius:18px}
+  .settle-topbar {padding:10px 12px 10px 14px}
+  .settle-scroll {padding:12px 12px 8px}
+  .settle-footer {padding:10px 12px 12px}
+  .title-banner {padding:12px 13px}
+  .title-emblem {width:42px;height:42px;font-size:22px;border-radius:12px}
+  .title-name {font-size:20px}
+  .settle-win-cards .playing {font-size:19px}
+}

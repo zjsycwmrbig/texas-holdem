@@ -1,0 +1,388 @@
+// 独立称号/评价配置文件：统一定义所有结算评价的触发条件、文案、档次与专属视觉样式。
+// 修改此文件即可自由增删评价、调整阈值或自定义配色/动效，无需改动核心牌局逻辑。
+
+export const TITLE_TIERS = {
+  legend: { label: '传说', color: '#ffd86b' },
+  epic: { label: '史诗', color: '#d49bff' },
+  rare: { label: '稀有', color: '#67d8ff' },
+  funny: { label: '整活', color: '#5eead4' },
+  tragic: { label: '破防', color: '#ff7b93' },
+  steady: { label: '稳健', color: '#b7b2cf' },
+}
+
+/**
+ * 称号配置列表（按 priority 从高到低匹配，命中第一条即生效）。
+ *
+ * ctx 字段说明（全部基于当前玩家本地可见牌面与公开下注记录计算）：
+ * - iWon: boolean           本手是否净赢或位列赢家
+ * - myFolded: boolean       自己是否弃牌
+ * - showdown: boolean       本手是否进入摊牌
+ * - delta: number           本手净盈亏（正赢负输）
+ * - paid: number            本手总投入筹码
+ * - totalPot: number        本手总底池
+ * - bb: number              大盲注金额
+ * - deltaBB: number         净盈亏 / 大盲注
+ * - paidBB: number          总投入 / 大盲注
+ * - potBB: number           总底池 / 大盲注
+ * - paidRatio: number       我的投入占总底池比例 (0~1)
+ * - potShare: number        净盈亏绝对值占底池比例 (0~1)
+ * - wentAllIn: boolean      本手是否全下
+ * - myRaises: number        本手主动下注/加注次数
+ * - myCategory: number      自己当前成牌等级 (0高牌 1一对 2两对 3三条 4顺子 5同花 6葫芦 7四条 8同花顺 9皇家同花顺；未发公共牌为 -1)
+ * - preflopWeak: boolean    翻前起手牌偏弱（非对子、不同花、非连张且最大牌 < J）
+ * - missedWin: boolean      摊牌后可见：自己本来能赢（牌力 > 赢家）却弃牌了
+ * - missedSplit: boolean    摊牌后可见：自己本来至少能平分底池却弃牌了
+ * - foldedStrongHand: boolean 翻牌后手握两对及以上强牌却弃牌
+ * - bluffWin: boolean       本身不能赢（弱牌/高牌）却靠主动下注/加注逼退全场赢下底池
+ * - underdogWin: boolean    摊牌时凭高牌或小对子爆冷赢下底池
+ * - goodFold: boolean       摊牌证实自己确实打不过赢家，且仅用极小投入躲过大底池
+ * - badBeat: boolean        手握三条及以上大牌进摊牌，却被更大牌反杀且输掉较多筹码
+ */
+export const TITLE_RULES = [
+  {
+    id: 'god',
+    name: '赌神',
+    emblem: '👑',
+    tier: 'legend',
+    priority: 100,
+    sound: 'fanfare_legend',
+    tagline: '底牌一出，全场失色。这手就是教科书级的绝对统治！',
+    condition: '摊牌获胜，成牌达到葫芦及以上，或顺子/同花且净赢 ≥ 12 倍大盲（或占底池 ≥ 55%）',
+    style: {
+      bg: 'linear-gradient(135deg, #4b3107 0%, #241709 55%, #3c2608 100%)',
+      border: '#ffd56a',
+      accent: '#ffe28a',
+      glow: 'rgba(255, 205, 74, 0.55)',
+      badgeBg: 'linear-gradient(135deg, #ffe28a, #f59e0b)',
+      badgeText: '#2c1600',
+      fx: 'gold-rays',
+    },
+    match: (c) =>
+      c.iWon &&
+      c.showdown &&
+      (c.myCategory >= 6 || (c.myCategory >= 4 && (c.deltaBB >= 12 || c.potShare >= 0.55))),
+  },
+  {
+    id: 'monster',
+    name: '赌怪',
+    emblem: '🃏',
+    tier: 'epic',
+    priority: 95,
+    sound: 'fanfare_legend',
+    tagline: '牌面明明打不过，却靠纯气场把对手按在地上摩擦！',
+    condition: '本身不能赢（翻后高牌或翻前垃圾牌），主动加注逼退全场且净赢 ≥ 3 倍大盲，或全下诈唬成功',
+    style: {
+      bg: 'linear-gradient(135deg, #321259 0%, #13132b 52%, #0c3547 100%)',
+      border: '#c084fc',
+      accent: '#67e8f9',
+      glow: 'rgba(192, 132, 252, 0.55)',
+      badgeBg: 'linear-gradient(135deg, #c084fc, #38bdf8)',
+      badgeText: '#0f0720',
+      fx: 'neon-glitch',
+    },
+    match: (c) => c.bluffWin && (c.deltaBB >= 3 || c.wentAllIn || c.myRaises >= 2),
+  },
+  {
+    id: 'bluff_king',
+    name: '偷鸡王',
+    emblem: '🦊',
+    tier: 'epic',
+    priority: 92,
+    sound: 'fanfare_funny',
+    tagline: '手里啥也没有，全凭一手自信下注空手套白狼！',
+    condition: '本身牌面偏弱（高牌或翻前弱起手牌），主动下注/加注打跑全部对手赢下底池',
+    style: {
+      bg: 'linear-gradient(135deg, #0d3a32 0%, #111c29 55%, #163b2d 100%)',
+      border: '#34d399',
+      accent: '#6ee7b7',
+      glow: 'rgba(52, 211, 153, 0.48)',
+      badgeBg: 'linear-gradient(135deg, #34d399, #06b6d4)',
+      badgeText: '#05231c',
+      fx: 'emerald-pulse',
+    },
+    match: (c) => c.bluffWin,
+  },
+  {
+    id: 'missed_win',
+    name: '痛失好局',
+    emblem: '💔',
+    tier: 'tragic',
+    priority: 90,
+    sound: 'fanfare_tragic',
+    tagline: '天胡就在手里，结果自己亲手把它扔进了弃牌堆……',
+    condition: '摊牌后可见：自己的 7 张成牌明明大于最终赢家，却中途选择了弃牌',
+    style: {
+      bg: 'linear-gradient(135deg, #4b1228 0%, #1e1120 55%, #34102c 100%)',
+      border: '#ff5c7c',
+      accent: '#ff94aa',
+      glow: 'rgba(255, 92, 124, 0.5)',
+      badgeBg: 'linear-gradient(135deg, #ff5c7c, #be123c)',
+      badgeText: '#fff5f7',
+      fx: 'shatter',
+    },
+    match: (c) => c.missedWin,
+  },
+  {
+    id: 'folded_strong',
+    name: '手抖弃金',
+    emblem: '🫣',
+    tier: 'tragic',
+    priority: 88,
+    sound: 'fanfare_tragic',
+    tagline: '好牌没拿住，犹豫一秒钟，底池飞走了！',
+    condition: '翻牌后手握两对及以上强牌却弃牌，或摊牌显示本可与赢家平分底池却提前弃牌',
+    style: {
+      bg: 'linear-gradient(135deg, #46260d 0%, #1f171c 58%, #362013 100%)',
+      border: '#fb923c',
+      accent: '#fdba74',
+      glow: 'rgba(251, 146, 60, 0.45)',
+      badgeBg: 'linear-gradient(135deg, #fb923c, #ea580c)',
+      badgeText: '#230d02',
+      fx: 'amber-shake',
+    },
+    match: (c) => c.missedSplit || c.foldedStrongHand,
+  },
+  {
+    id: 'chosen_one',
+    name: '天选之子',
+    emblem: '✨',
+    tier: 'legend',
+    priority: 86,
+    sound: 'fanfare_legend',
+    tagline: '孤注一掷推上全部身家，发牌员亲自为你加冕！',
+    condition: '本手全下并在摊牌获胜，单手净赢 ≥ 10 倍大盲注',
+    style: {
+      bg: 'linear-gradient(135deg, #3c1f6e 0%, #1b1536 52%, #4a2a12 100%)',
+      border: '#facc15',
+      accent: '#fde047',
+      glow: 'rgba(250, 204, 21, 0.52)',
+      badgeBg: 'linear-gradient(135deg, #fde047, #a855f7)',
+      badgeText: '#1a0c2e',
+      fx: 'star-burst',
+    },
+    match: (c) => c.iWon && c.showdown && c.wentAllIn && c.deltaBB >= 10,
+  },
+  {
+    id: 'allin_hero',
+    name: 'All-in 战神',
+    emblem: '🔥',
+    tier: 'epic',
+    priority: 84,
+    sound: 'fanfare_legend',
+    tagline: '不讲道理，直接全下！气势和筹码一起碾压。',
+    condition: '本手触发全下并最终赢下底池',
+    style: {
+      bg: 'linear-gradient(135deg, #59141f 0%, #24111c 55%, #4d1f0d 100%)',
+      border: '#fb7185',
+      accent: '#fda4af',
+      glow: 'rgba(251, 113, 133, 0.5)',
+      badgeBg: 'linear-gradient(135deg, #ff5c72, #f97316)',
+      badgeText: '#fff5f5',
+      fx: 'crimson-burst',
+    },
+    match: (c) => c.iWon && c.wentAllIn,
+  },
+  {
+    id: 'underdog',
+    name: '以弱胜强',
+    emblem: '⚡',
+    tier: 'rare',
+    priority: 82,
+    sound: 'fanfare_funny',
+    tagline: '牌面看似平平无奇，居然硬生生在摊牌里笑到了最后！',
+    condition: '摊牌获胜，且最终成牌仅为高牌，或仅靠一对赢下 ≥ 8 倍大盲的底池',
+    style: {
+      bg: 'linear-gradient(135deg, #113054 0%, #121a30 55%, #163b5c 100%)',
+      border: '#38bdf8',
+      accent: '#7dd3fc',
+      glow: 'rgba(56, 189, 248, 0.48)',
+      badgeBg: 'linear-gradient(135deg, #38bdf8, #818cf8)',
+      badgeText: '#081b33',
+      fx: 'ice-flash',
+    },
+    match: (c) => c.underdogWin,
+  },
+  {
+    id: 'bad_beat',
+    name: '冤种爆冷',
+    emblem: '🥶',
+    tier: 'tragic',
+    priority: 80,
+    sound: 'fanfare_tragic',
+    tagline: '手里明明是大牌，偏偏撞上对面更离谱的怪物牌！',
+    condition: '手握三条及以上成牌进入摊牌，却被更大牌击败且输掉 ≥ 6 倍大盲',
+    style: {
+      bg: 'linear-gradient(135deg, #122844 0%, #14172b 58%, #221d3d 100%)',
+      border: '#60a5fa',
+      accent: '#93c5fd',
+      glow: 'rgba(96, 165, 250, 0.42)',
+      badgeBg: 'linear-gradient(135deg, #60a5fa, #6366f1)',
+      badgeText: '#071426',
+      fx: 'frost-crack',
+    },
+    match: (c) => c.badBeat,
+  },
+  {
+    id: 'philanthropist',
+    name: '慈善赌王',
+    emblem: '💸',
+    tier: 'funny',
+    priority: 78,
+    sound: 'fanfare_tragic',
+    tagline: '大手一挥豪掷重金，感谢老板给牌桌发大红包！',
+    condition: '单手净亏 ≥ 10 倍大盲，或全下后输掉底池（净亏 ≥ 4 倍大盲）',
+    style: {
+      bg: 'linear-gradient(135deg, #0d3629 0%, #121c22 55%, #1e3320 100%)',
+      border: '#34d399',
+      accent: '#6ee7b7',
+      glow: 'rgba(52, 211, 153, 0.4)',
+      badgeBg: 'linear-gradient(135deg, #34d399, #10b981)',
+      badgeText: '#042217',
+      fx: 'money-rain',
+    },
+    match: (c) => c.delta < 0 && (Math.abs(c.deltaBB) >= 10 || (c.wentAllIn && Math.abs(c.deltaBB) >= 4)),
+  },
+  {
+    id: 'stubborn',
+    name: '铁头娃',
+    emblem: '🪨',
+    tier: 'funny',
+    priority: 76,
+    sound: 'fanfare_tragic',
+    tagline: '头铁硬刚绝不松口，虽然输了底池但赢了骨气！',
+    condition: '未弃牌，主动加注 ≥ 2 次或投入占底池 ≥ 40% 且净亏 ≥ 3 倍大盲',
+    style: {
+      bg: 'linear-gradient(135deg, #421f17 0%, #1e161d 58%, #36221b 100%)',
+      border: '#f97316',
+      accent: '#fdba74',
+      glow: 'rgba(249, 115, 22, 0.4)',
+      badgeBg: 'linear-gradient(135deg, #f97316, #dc2626)',
+      badgeText: '#fff5f0',
+      fx: 'iron-thud',
+    },
+    match: (c) =>
+      !c.myFolded && c.delta < 0 && Math.abs(c.deltaBB) >= 3 && (c.myRaises >= 2 || c.paidRatio >= 0.4),
+  },
+  {
+    id: 'shark',
+    name: '牌桌猎手',
+    emblem: '🦈',
+    tier: 'rare',
+    priority: 74,
+    sound: 'fanfare_legend',
+    tagline: '节奏拉满、精准加注，这波收割干净利落！',
+    condition: '主动下注/加注且单手净赢 ≥ 6 倍大盲注',
+    style: {
+      bg: 'linear-gradient(135deg, #271a54 0%, #15142a 55%, #1d2c54 100%)',
+      border: '#a78bfa',
+      accent: '#ddd6fe',
+      glow: 'rgba(167, 139, 250, 0.46)',
+      badgeBg: 'linear-gradient(135deg, #a78bfa, #6366f1)',
+      badgeText: '#140c2b',
+      fx: 'sweep-shine',
+    },
+    match: (c) => c.iWon && c.myRaises > 0 && c.deltaBB >= 6,
+  },
+  {
+    id: 'good_fold',
+    name: '精准止损',
+    emblem: '🛡️',
+    tier: 'rare',
+    priority: 72,
+    sound: 'fanfare_funny',
+    tagline: '一眼看穿对面有怪兽，及时刹车省下一大笔筹码！',
+    condition: '摊牌证实自己确实打不过赢家，而你仅投入 ≤ 2.5 倍大盲便果断弃牌躲过 ≥ 10 倍大盲大池',
+    style: {
+      bg: 'linear-gradient(135deg, #103242 0%, #131c29 55%, #13393d 100%)',
+      border: '#2dd4bf',
+      accent: '#99f6e4',
+      glow: 'rgba(45, 212, 191, 0.42)',
+      badgeBg: 'linear-gradient(135deg, #2dd4bf, #38bdf8)',
+      badgeText: '#042228',
+      fx: 'shield-glow',
+    },
+    match: (c) => c.goodFold,
+  },
+  {
+    id: 'stealth_steal',
+    name: '暗度陈仓',
+    emblem: '🎭',
+    tier: 'funny',
+    priority: 65,
+    sound: 'fanfare_funny',
+    tagline: '不战而屈人之兵，连底牌都不用亮就把筹码收入囊中！',
+    condition: '未进入摊牌，靠迫使所有对手弃牌直接赢下底池',
+    style: {
+      bg: 'linear-gradient(135deg, #281e4d 0%, #161529 58%, #212a4a 100%)',
+      border: '#c4b5fd',
+      accent: '#e9d5ff',
+      glow: 'rgba(196, 181, 253, 0.4)',
+      badgeBg: 'linear-gradient(135deg, #a78bfa, #ec4899)',
+      badgeText: '#1d0d2e',
+      fx: 'sweep-shine',
+    },
+    match: (c) => c.iWon && !c.showdown,
+  },
+  {
+    id: 'steady_win',
+    name: '稳如老狗',
+    emblem: '🏆',
+    tier: 'steady',
+    priority: 60,
+    sound: 'win',
+    tagline: '不急不躁，稳稳拿下这一手，筹码细水长流。',
+    condition: '常规稳健节奏赢下本手底池',
+    style: {
+      bg: 'linear-gradient(135deg, #35244f 0%, #19172b 58%, #2f2342 100%)',
+      border: '#d8b4fe',
+      accent: '#f3e8ff',
+      glow: 'rgba(216, 180, 254, 0.36)',
+      badgeBg: 'linear-gradient(135deg, #c084fc, #818cf8)',
+      badgeText: '#160d29',
+      fx: 'soft-glow',
+    },
+    match: (c) => c.iWon,
+  },
+  {
+    id: 'tactical_fold',
+    name: '留得青山',
+    emblem: '🍃',
+    tier: 'steady',
+    priority: 50,
+    sound: 'fold',
+    tagline: '牌不好不硬撑，保存实力等下一手大牌。',
+    condition: '中途主动弃牌退出本手（未错失摊牌必胜牌）',
+    style: {
+      bg: 'linear-gradient(135deg, #212338 0%, #161726 60%, #1f2738 100%)',
+      border: '#818cf8',
+      accent: '#c7d2fe',
+      glow: 'rgba(129, 140, 248, 0.28)',
+      badgeBg: 'linear-gradient(135deg, #64748b, #475569)',
+      badgeText: '#f8fafc',
+      fx: 'calm-fade',
+    },
+    match: (c) => c.myFolded,
+  },
+  {
+    id: 'neutral',
+    name: '江湖过客',
+    emblem: '🎴',
+    tier: 'steady',
+    priority: 10,
+    sound: 'chip',
+    tagline: '胜败乃兵家常事，调整节奏，下一手再战！',
+    condition: '常规平局分池或小幅输赢结算',
+    style: {
+      bg: 'linear-gradient(135deg, #252238 0%, #171625 60%, #242136 100%)',
+      border: '#7c7699',
+      accent: '#d8d3eb',
+      glow: 'rgba(124, 118, 153, 0.28)',
+      badgeBg: 'linear-gradient(135deg, #6d668c, #4a4563)',
+      badgeText: '#f4f1ff',
+      fx: 'calm-fade',
+    },
+    match: () => true,
+  },
+]
+
+export const SORTED_TITLE_RULES = [...TITLE_RULES].sort((a, b) => b.priority - a.priority)

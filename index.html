@@ -8,7 +8,7 @@
   <!-- local-signal -->
   <title>河牌社 · 德州扑克</title>
   <link rel="icon" href="./assets/logo.svg">
-  <link rel="stylesheet" href="./src/style.css?v=20270102a">
+  <link rel="stylesheet" href="./src/style.css?v=20270102b">
 </head>
 <body>
   <header>
@@ -20,6 +20,7 @@
     </nav>
     <div class="utility">
       <button data-do="ai" id="aiButton"><i data-icon="cpu"></i>AI 设置</button>
+      <button data-do="titles" id="titlesButton" class="icon-btn" aria-label="称号图鉴与动画预览" title="称号图鉴与结算动画预览"><i data-icon="trophy"></i></button>
       <button data-do="toggleSound" id="soundButton" class="icon-btn" aria-label="声音开关" title="声音开关"><i data-icon="volume"></i></button>
       <button data-do="settings" class="icon-btn" aria-label="偏好设置" title="偏好设置"><i data-icon="settings"></i></button>
     </div>
@@ -43,6 +44,7 @@
     </aside>
   </main>
   <dialog id="dialog" aria-labelledby="title"></dialog>
+  <div id="settlementOverlay" class="settle-overlay" hidden role="dialog" aria-modal="true" aria-label="本手结算展示"></div>
   <div id="toast" role="status" hidden></div>
   <script type="module" src="./src/main.js"></script>
 </body>

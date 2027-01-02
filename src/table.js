@@ -3,6 +3,7 @@ import { card, chips, icon } from './art.js'
 import { pixelAvatar } from './pixel.js'
 import { teamTotals } from './room.js'
 import { summarizeHistory } from './history.js'
+import { evaluateTitle } from './titles.js'
 
 const animState = {
   handKey: '',
@@ -259,6 +260,13 @@ function results(g, me, isNewResult = false, anim = true) {
   const tone = deltaTone(delta)
   const { tier, pct } = deltaScale(delta, totalPot)
   const verdict = toCents(delta) > 0 ? '本手赢得' : toCents(delta) < 0 ? '本手输掉' : '本手持平'
+  const titleEval = evaluateTitle(g, seatIdx)
+  const titlePill = titleEval
+    ? `<em class="mini-title-pill" style="background:${titleEval.rule.style.badgeBg};color:${titleEval.rule.style.badgeText}">${titleEval.rule.emblem} ${escape(titleEval.rule.name)}</em>`
+    : ''
+  const missedNote = titleEval?.ctx?.missedWin
+    ? `<span class="missed-win-note">⚠️ 错失好局：若未弃牌，你的 ${escape(titleEval.ctx.myBest?.name || '')} 本可获胜</span>`
+    : ''
   const triggers = g.result.triggers || []
   const triggerNote = triggers.length
     ? `<span class="breaker-alert">熔断触发：${triggers
@@ -278,9 +286,10 @@ function results(g, me, isNewResult = false, anim = true) {
       <small>占底池 ${pct}%</small>
     </div>
     <div class="result-copy">
-      <strong>${text} 获胜${winBest ? ` · <em class="win-hand-badge">${bestLabel}</em>` : ''}</strong>
+      <strong>${text} 获胜${winBest ? ` · <em class="win-hand-badge">${bestLabel}</em>` : ''}${titlePill}</strong>
       <span>${winBest ? `底池 ${num(totalPot)} · 最佳 5 张牌` : `${bestLabel} · 底池 ${num(totalPot)}`}</span>
       ${winnerCardsHtml}
+      ${missedNote}
       ${triggerNote}
     </div>`
 }

@@ -17,12 +17,15 @@ import {
   historyDetail,
   netStatusHtml,
   playerInfoPage,
+  settlementOverlayHtml,
+  titleGalleryPage,
 } from './dialogs.js'
 import { lessons, lessonPage, rankPage } from './learn.js'
 import { guidePage, pickCard } from './guide.js'
 import { pickRandomName, pickUniqueNames, validTemplate } from './names.js'
 import { buildRecord, sanitizeHistory, appendHistory, playerLocalStats } from './history.js'
 import { sound } from './sound.js'
+import { evaluateTitle, buildDemoScene } from './titles.js'
 
 const repoId = await resolveRepoId()
 const store = new RepoStorage(repoId)
@@ -67,7 +70,10 @@ let seat = 0,
   course = 0,
   pending = false,
   sessionId = 1,
-  recordedKey = ''
+  recordedKey = '',
+  overlayKey = ''
+let settleAnimTimer = null,
+  overlayIsDemo = false
 let guideStep = 0,
   guideChoice = '',
   rankOrigin = 'learn',
@@ -211,14 +217,72 @@ function applyPrefs() {
   }
 }
 
-function playGameSounds(g, seatIdx) {
+function closeSettleOverlay() {
+  clearTimeout(settleAnimTimer)
+  overlayIsDemo = false
+  const el = $('settlementOverlay')
+  if (!el) return
+  el.hidden = true
+  el.classList.remove('skipped', 'done-anim')
+  el.innerHTML = ''
+}
+
+function skipSettleOverlayAnim() {
+  const el = $('settlementOverlay')
+  if (!el || el.hidden) return
+  if (el.classList.contains('skipped') || el.classList.contains('done-anim')) {
+    return closeSettleOverlay()
+  }
+  clearTimeout(settleAnimTimer)
+  el.classList.add('skipped', 'done-anim')
+  const btn = el.querySelector('.settle-skip-btn')
+  if (btn) btn.textContent = '关闭 ✕'
+}
+
+function openSettleOverlay(g, seatIdx, roomRef, verdict, { demo = false } = {}) {
+  const el = $('settlementOverlay')
+  if (!el || !g?.result || !verdict) return
+  clearTimeout(settleAnimTimer)
+  overlayIsDemo = !!demo
+  el.classList.remove('skipped', 'done-anim')
+  el.innerHTML = settlementOverlayHtml(g, seatIdx, roomRef, verdict, { demo })
+  el.hidden = false
+  if (profile.anim === false && !demo) {
+    el.classList.add('skipped', 'done-anim')
+    const btn = el.querySelector('.settle-skip-btn')
+    if (btn) btn.textContent = '关闭 ✕'
+    return
+  }
+  settleAnimTimer = setTimeout(() => {
+    if (!el.hidden) {
+      el.classList.add('done-anim')
+      const btn = el.querySelector('.settle-skip-btn')
+      if (btn) btn.textContent = '关闭 ✕'
+    }
+  }, 1350)
+}
+
+function maybeShowSettlement(g, seatIdx, verdict) {
+  if (!g?.result) {
+    closeSettleOverlay()
+    return
+  }
+  const key = `${room?.code || 'solo-' + sessionId}-${g.number}`
+  if (overlayKey === key) return
+  overlayKey = key
+  if (profile.anim === false) return
+  if (dialog.open) hide()
+  openSettleOverlay(g, seatIdx, room?.game ? room : null, verdict, { demo: false })
+}
+
+function playGameSounds(g, seatIdx, verdict = null) {
   if (!g) return
   const handKey = `${room?.code || 'solo-' + sessionId}-${g.number}`
   const isNewHand = handKey !== lastSound.handKey
   const isMyTurn = !g.result && g.actor === seatIdx
 
   if (isNewHand) {
-    if (lastSound.handKey) sound.play('deal')
+    const hadPrevious = !!lastSound.handKey
     lastSound = {
       handKey,
       historyLen: g.history.length,
@@ -226,7 +290,10 @@ function playGameSounds(g, seatIdx) {
       hadResult: !!g.result,
       wasMyTurn: isMyTurn,
     }
-    if (isMyTurn && lastSound.handKey) setTimeout(() => sound.play('turn'), 160)
+    if (hadPrevious) {
+      sound.play('deal')
+      if (isMyTurn) setTimeout(() => sound.play('turn'), 200)
+    }
     return
   }
 
@@ -243,13 +310,18 @@ function playGameSounds(g, seatIdx) {
     setTimeout(() => sound.play('flip'), 90)
   }
   if (g.result && !lastSound.hadResult) {
-    const me = g.players[seatIdx]
-    const delta = me ? roundChips((g.result.payouts[seatIdx] || 0) - me.paid) : 0
-    if (toCents(delta) > 0) sound.play('win')
-    else if (toCents(delta) < 0) sound.play('lose')
-    else sound.play('chip')
+    const cue = verdict?.rule?.sound
+    if (cue) {
+      sound.play(cue)
+    } else {
+      const me = g.players[seatIdx]
+      const delta = me ? roundChips((g.result.payouts[seatIdx] || 0) - me.paid) : 0
+      if (toCents(delta) > 0) sound.play('win')
+      else if (toCents(delta) < 0) sound.play('lose')
+      else sound.play('chip')
+    }
   } else if (isMyTurn && !lastSound.wasMyTurn) {
-    setTimeout(() => sound.play('turn'), 120)
+    setTimeout(() => sound.play('turn'), 130)
   }
 
   lastSound.historyLen = g.history.length
@@ -282,8 +354,10 @@ function begin(lesson = false) {
   if (!config) options.mode = 'local'
   stopAI()
   hide()
+  closeSettleOverlay()
   sessionId++
   recordedKey = ''
+  overlayKey = ''
   const { size, style, mode, teams, bb, buyIn, nameTemplate, breaker } = lesson
     ? {
         size: 5,
@@ -308,13 +382,16 @@ function begin(lesson = false) {
 }
 function updated() {
   stopAI()
+  const verdict = game?.result ? evaluateTitle(game, seat) : null
   if (game?.result) recordHand()
-  playGameSounds(game, seat)
+  playGameSounds(game, seat, verdict)
   if (room?.host && room.game) {
     room.game = game
     room.sync()
   }
   refresh()
+  if (game?.result) maybeShowSettlement(game, seat, verdict)
+  else if (!overlayIsDemo) closeSettleOverlay()
   if (!game.result && (!room || (room.host && room.game)) && game.players[game.actor].kind !== 'human') {
     aiTimer = setTimeout(runAI, profile.pace)
   }
@@ -615,10 +692,13 @@ function joinRoom(host) {
       seat = game.players.findIndex((p) => p.id === room.id)
       pending = false
       clearPendingTimers()
+      const verdict = game.result ? evaluateTitle(game, seat) : null
       if (game.result) recordHand()
-      playGameSounds(game, seat)
+      playGameSounds(game, seat, verdict)
       if (first || panel === 'result') hide()
       refresh()
+      if (game.result) maybeShowSettlement(game, seat, verdict)
+      else if (!overlayIsDemo) closeSettleOverlay()
     },
     action: (move) => {
       act(game, game.actor, move)
@@ -764,8 +844,47 @@ const commands = {
     profile.sound = !(profile.sound !== false)
     save()
     applyPrefs()
-    if (profile.sound) sound.play('click')
+    if (profile.sound) sound.play('deal')
     toast(profile.sound ? '声音反馈已开启' : '声音反馈已静音')
+  },
+  testSound: () => {
+    sound.setEnabled(true)
+    sound.unlock()
+    sound.play('deal')
+    setTimeout(() => sound.play('chip'), 260)
+    setTimeout(() => sound.play('fanfare_legend'), 520)
+    toast('正在试听发牌、筹码与结算音效…')
+  },
+  titles: () => {
+    closeSettleOverlay()
+    show('titles', '称号图鉴与动画预览', titleGalleryPage())
+  },
+  previewTitle: (_, button) => {
+    const id = button.dataset.id || 'god'
+    const scene = buildDemoScene(id, profile.name, profile.avatarKey)
+    hide()
+    sound.play(scene.verdict.rule.sound || 'fanfare_legend')
+    openSettleOverlay(scene.game, 0, null, scene.verdict, { demo: true })
+  },
+  replayDemoTitle: (_, button) => {
+    const id = button.dataset.id || 'god'
+    const scene = buildDemoScene(id, profile.name, profile.avatarKey)
+    sound.play(scene.verdict.rule.sound || 'fanfare_legend')
+    openSettleOverlay(scene.game, 0, null, scene.verdict, { demo: true })
+  },
+  skipSettleAnim: () => skipSettleOverlayAnim(),
+  closeSettle: () => closeSettleOverlay(),
+  openResultFromOverlay: () => {
+    closeSettleOverlay()
+    if (game?.result) show('result', '本手结算', summary(game, game.players[seat]))
+  },
+  nextFromOverlay: () => {
+    closeSettleOverlay()
+    commands.next()
+  },
+  nextResetFromOverlay: () => {
+    closeSettleOverlay()
+    commands.nextReset()
   },
   playerInfo: (i) => {
     const p = game?.players?.[i]
@@ -1018,7 +1137,22 @@ function addBot(remote) {
   room.sync()
 }
 
+// Synchronously unlock Web Audio on the very first user gesture (required by Chrome/Safari/iOS).
+for (const evt of ['pointerdown', 'touchstart', 'click', 'keydown']) {
+  document.addEventListener(
+    evt,
+    () => {
+      if (profile.sound !== false) sound.unlock()
+    },
+    { capture: true, passive: true }
+  )
+}
+
 document.addEventListener('click', async (e) => {
+  if (e.target.id === 'settlementOverlay') {
+    closeSettleOverlay()
+    return
+  }
   const target = e.target.closest('[data-do]')
   if (!target || target.disabled) return
   const action = target.dataset.do
@@ -1031,6 +1165,19 @@ document.addEventListener('click', async (e) => {
   }
 })
 document.addEventListener('keydown', (e) => {
+  const overlay = $('settlementOverlay')
+  if (overlay && !overlay.hidden) {
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      closeSettleOverlay()
+      return
+    }
+    if (e.key === ' ' || e.key === 'Enter') {
+      e.preventDefault()
+      skipSettleOverlayAnim()
+      return
+    }
+  }
   if (e.key !== 'Enter' && e.key !== ' ') return
   const target = e.target.closest('[role="button"][data-do]')
   if (!target) return
