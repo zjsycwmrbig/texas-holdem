@@ -66,6 +66,8 @@ export class Room {
     this.status = status || (() => {})
     this.notice = notice || (() => {})
     this.roster = []
+    this.tracker = false
+    this.burn = true
     this.rev = 0
     this.lastRev = 0
     this.peerMap = new Map() // peerId -> uid
@@ -289,6 +291,8 @@ export class Room {
         this.reconnecting = false
         this.roster = data.roster
         this.teams = data.teams
+        this.tracker = data.tracker === true
+        this.burn = data.burn !== false
         const mine = data.roster.find((p) => p.id === this.id)
         if (mine) {
           this.name = mine.name
@@ -401,7 +405,7 @@ export class Room {
 
     if (data.type === 'sync-req') {
       if (this.game) this.sendState(peerId)
-      else this.peer.sendTo(peerId, { type: 'lobby', rev: this.rev, roster: this.roster, teams: this.teams })
+      else this.peer.sendTo(peerId, this.lobbyState())
       return
     }
 
@@ -463,13 +467,17 @@ export class Room {
     this.graceTimers.set(uid, timer)
   }
 
+  lobbyState() {
+    return { type: 'lobby', rev: this.rev, roster: this.roster, teams: this.teams, tracker: this.tracker, burn: this.burn }
+  }
+
   sync() {
     if (!this.host || this.closed) return
     this.rev += 1
     if (this.game) {
       for (const peerId of this.peer.getPeerIds()) this.sendState(peerId)
     } else {
-      this.peer.broadcast({ type: 'lobby', rev: this.rev, roster: this.roster, teams: this.teams })
+      this.peer.broadcast(this.lobbyState())
       this.update()
     }
   }

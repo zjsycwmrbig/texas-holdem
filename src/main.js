@@ -18,6 +18,7 @@ import {
   netStatusHtml,
   playerInfoPage,
   settlementOverlayHtml,
+  cardRules,
   titleGalleryPage,
 } from './dialogs.js'
 import { lessons, lessonPage, rankPage } from './learn.js'
@@ -376,7 +377,7 @@ function begin(lesson = false) {
   seat = tab = 0
   game = deal(
     roster.map((p, i) => ({ ...p, team: i % 2 })),
-    { lesson, teams, bb, buyIn, breaker, dealer: Math.max(0, size - 3) }
+    { lesson, teams, tracker: options.tracker, burn: options.burn, bb, buyIn, breaker, dealer: Math.max(0, size - 3) }
   )
   updated()
 }
@@ -534,6 +535,8 @@ function readSetup() {
     style: $('style').value,
     mode: $('source').value,
     teams: $('teams').checked,
+    tracker: $('tracker').checked,
+    burn: $('burn').checked,
     nameTemplate: validTemplate($('nameTemplate')?.value),
     ...rules,
   }
@@ -688,6 +691,7 @@ function joinRoom(host) {
         return
       }
       const first = !game || game.players[seat]?.id !== room.id
+      if (first) tab = 0
       game = room.game
       seat = game.players.findIndex((p) => p.id === room.id)
       pending = false
@@ -755,7 +759,7 @@ function startRoom() {
   options = { ...options, ...rules }
   seat = tab = 0
   recordedKey = ''
-  game = room.game = deal(rosterWithTeams, { teams: !!room.teams, ...rules })
+  game = room.game = deal(rosterWithTeams, { teams: !!room.teams, tracker: room.tracker, burn: room.burn, ...rules })
   hide()
   updated()
 }
@@ -1091,6 +1095,7 @@ const commands = {
     <p>${room.host ? '你是房主' : '好友对局'}${
         netConfig.customWss ? ' · 自建 WSS：' + escape(netConfig.customWss) : ''
       }</p>
+    <p class="note">${cardRules(game)}</p>
     ${game.teams ? '<div class="scores">' + scores(game) + '</div>' : ''}
     ${game.players
       .map(
@@ -1212,8 +1217,8 @@ document.addEventListener('change', async (e) => {
     breakerNote()
     syncDraftLobbyRules()
   }
-  if (e.target.id === 'group') {
-    room.teams = e.target.checked
+  if (room?.host && !room.game && ['group', 'tracker', 'burn'].includes(e.target.id)) {
+    room[e.target.id === 'group' ? 'teams' : e.target.id] = e.target.checked
     room.sync()
   }
   if (e.target.id === 'backup' && e.target.files.length) {

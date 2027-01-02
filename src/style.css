@@ -605,6 +605,27 @@ dialog:has(.walkthrough) {width:min(550px,96vw)}
 .row-amount {display:inline-flex;align-items:center;justify-content:flex-end;gap:4px;min-width:52px;font-size:13px;font-weight:700;color:#ffe49b;margin-left:6px;flex-shrink:0}
 .row-amount:empty {display:none}
 
+/* Individual view of the 52 cards */
+#tabs:has(button:nth-child(4)) {padding-inline:5px;gap:2px}
+#tabs:has(button:nth-child(4)) button {font-size:12px}
+#tabs:has(button:nth-child(4)) svg {display:none}
+.tracker {padding-top:10px}
+.tracker-summary,.tracker-key {display:flex;align-items:center;justify-content:space-between}
+.tracker-summary {font-size:13px;color:#ccc6e2}
+.tracker-summary strong {color:#fff}
+.tracker-key {margin:14px 0;font-size:11px;color:#e0dbf5}
+.tracker-key span:before {content:"";display:inline-block;background:var(--mark);width:7px;height:7px;border-radius:50%;margin-right:4px}
+.tracker [data-source="底牌"] {--mark:#ffcf70}
+.tracker [data-source="公共牌"] {--mark:#bfafff}
+.tracker [data-source="亮牌"] {--mark:#67e3c5}
+.tracker-grid {display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:5px 2px;text-align:center;align-items:center}
+.tracker-grid b,.tracker-grid small {font-size:12px}
+.tracker-grid small {color:#c4bcdf}
+.tracker-cell {font:16px/25px Arial,sans-serif;border-radius:4px;background:#2b293e;color:#aca6c4}
+.tracker-cell.h,.tracker-cell.d {color:#e5869a}
+.tracker .tracker-cell:not([data-source=""]) {background:var(--mark);color:#191627}
+.tracker p {font-size:12px;line-height:1.6;color:#b4afc9;margin-top:12px}
+
 /* History tab & cards */
 .history-summary {display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0 12px}
 .history-summary>div {background:#232134;border:1px solid var(--line);border-radius:12px;padding:9px 8px;display:grid;gap:4px;text-align:center}

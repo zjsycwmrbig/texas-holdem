@@ -89,6 +89,13 @@ function breakerFields(breaker = { mode: 'zero', maxLoss: 0, maxWin: 0 }) {
   </div>`
 }
 
+const cardOptions = ({ burn = true, tracker }) =>
+  `<label class="toggle"><input id="burn" type="checkbox" ${burn ? 'checked' : ''}>烧牌（翻牌、转牌、河牌前各盖掉一张）</label>
+   <label class="toggle"><input id="tracker" type="checkbox" ${tracker ? 'checked' : ''}>记牌器（每人只标记自己看过的牌）</label>`
+
+export const cardRules = ({ burn, tracker }) =>
+  `烧牌已${burn ? '开启' : '关闭'} · 记牌器已${tracker ? '开启' : '关闭'}`
+
 export function setup({
   size,
   style,
@@ -96,6 +103,8 @@ export function setup({
   buyIn = 2000,
   mode,
   teams,
+  tracker,
+  burn,
   nameTemplate = 'normal',
   breaker = { mode: 'zero', maxLoss: 0, maxWin: 0 },
 }) {
@@ -131,6 +140,7 @@ export function setup({
   <label class="toggle"><input type="checkbox" id="teams" ${
     teams ? 'checked' : ''
   }>分队计分（4 人或 6 人）</label>
+  ${cardOptions({ burn, tracker })}
   <p class="note" id="sourceNote"></p>
   <div class="dialog-actions"><button class="secondary" data-do="ai">${icon(
     'cpu',
@@ -330,6 +340,7 @@ export function lobby(room, connected, rules = { buyIn: 2000, bb: 20, breaker: {
           ? '分队计分（点击队伍可切换）'
           : '个人对战'
       }</div>
+    ${host ? cardOptions(room) : `<p class="note">${cardRules(room)} · 由房主设置</p>`}
     <div class="members">${roster
       .map((p, i) => {
         const pTeam = p.team === 0 || p.team === 1 ? p.team : i % 2

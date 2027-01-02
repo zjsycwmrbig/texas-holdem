@@ -1,4 +1,4 @@
-import { legal, pot, streets, handName, bestFive, hands, ranks, roundChips, chipStep, toCents, fromCents } from './poker.js'
+import { legal, pot, streets, handName, bestFive, hands, ranks, roundChips, chipStep, toCents, fromCents, view } from './poker.js'
 import { card, chips, icon } from './art.js'
 import { pixelAvatar } from './pixel.js'
 import { teamTotals } from './room.js'
@@ -547,7 +547,39 @@ function historyFeed(records) {
   )}清空</button></div><div class="history-list">${items}</div>`
 }
 
+function trackerHtml(g, me) {
+  // Apply the same visibility rules to the host as to a guest.
+  const visible = view(g, me)
+  const known = new Map(visible.board.map((c) => [c, '公共牌']))
+  visible.players.forEach((p, i) => {
+    for (const c of p.hole) known.set(c, i === me ? '底牌' : '亮牌')
+  })
+  const values = [...ranks].reverse()
+  const suits = { s: '♠', h: '♥', d: '♦', c: '♣' }
+  const rankLabel = (r) => r === 'T' ? '10' : r
+  const left = values.map(() => 4)
+  const cells = Object.entries(suits).map(([s, sign]) =>
+    values.map((r, i) => {
+      const source = known.get(r + s)
+      if (source) left[i]--
+      const label = `${sign}${rankLabel(r)} · ${source || '未见'}`
+      return `<span class="tracker-cell ${s}" data-source="${source || ''}" role="img" aria-label="${label}" title="${label}">${sign}</span>`
+    }).join('')
+  ).join('')
+  return `<section class="tracker">
+    <div class="tracker-summary">已见 ${known.size} 张<strong>未见 ${52 - known.size} 张</strong></div>
+    <div class="tracker-key"><span data-source="底牌">我的底牌</span><span data-source="公共牌">公共牌</span><span data-source="亮牌">对手亮牌</span></div>
+    <div class="tracker-grid">
+      ${values.map((r) => `<b>${rankLabel(r)}</b>`).join('')}
+      ${cells}
+      ${left.map((n) => `<small>${n}</small>`).join('')}
+    </div>
+    <p>底部数字是各点数未见的张数。未见牌包括其他人的暗牌和盖住的废牌，不能当作牌堆余量。</p>
+  </section>`
+}
+
 export function feed(g, me, tab, records = []) {
+  if (tab === 3 && g.tracker) return trackerHtml(g, me)
   if (tab === 1) return historyFeed(records)
   if (tab === 2) return ranking()
   const rows = []
@@ -601,6 +633,8 @@ export function paint(g, seat, room, tips, tab, records = [], anim = true) {
     ['历史对局', 'history'],
     ['牌型速查', 'cards'],
   ]
+  if (g.tracker) tabDefs.push(['记牌器', 'dice'])
+  else if (tab === 3) tab = 0
   $('tabs').innerHTML = tabDefs
     .map(
       ([text, ico], i) =>

@@ -171,7 +171,7 @@ export function dealOrder(size, dealer) {
 
 export function deal(
   roster,
-  { number = 1, dealer = 0, bb = 20, buyIn = 2000, teams = false, lesson = false, breaker } = {}
+  { number = 1, dealer = 0, bb = 20, buyIn = 2000, teams = false, tracker = false, burn = true, lesson = false, breaker } = {}
 ) {
   const size = roster.length
   if (size < 2 || size > 6 || (lesson && size !== 5)) throw Error('座位数无效')
@@ -220,8 +220,8 @@ export function deal(
     const hand = players[seat].hole
     hand.push(lesson && !seat ? example[hand.length] : cards.shift())
   }
-  // Leave a random burn above the fixed tutorial flop.
-  if (lesson) cards.splice(1, 0, ...example.slice(2))
+  // Leave a random burn above the fixed tutorial flop when enabled.
+  if (lesson) cards.splice(burn ? 1 : 0, 0, ...example.slice(2))
   const sbSeat = size === 2 ? dealer : (dealer + 1) % size
   const bbSeat = (sbSeat + 1) % size
   const g = {
@@ -233,6 +233,8 @@ export function deal(
     sbSeat,
     bbSeat,
     teams,
+    tracker,
+    burn,
     lesson,
     players,
     cards,
@@ -356,7 +358,7 @@ function advance(g, after) {
     }
     if (g.street === 3) return settle(g, true)
     g.street++
-    g.burned.push(g.cards.shift())
+    if (g.burn) g.burned.push(g.cards.shift())
     g.board.push(...g.cards.splice(0, g.street === 1 ? 3 : 1))
     g.target = 0
     g.minRaise = g.bb
