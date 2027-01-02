@@ -761,7 +761,6 @@ dialog:has(.walkthrough) {width:min(550px,96vw)}
 .action-tag.act-breaker-loss {background:linear-gradient(135deg,#0f4d3a,#0b2f24);color:#6ee7b7;border-color:#34d39999}
 .action-tag.act-breaker-win {background:linear-gradient(135deg,#6e172f,#450f1e);color:#ff8fa3;border-color:#ff5c72aa}
 .triggered .plate {border-color:#ff9b54;box-shadow:0 0 18px #ff7b3b66}
-.stack.negative {color:#6ee7b7}
 
 /* Top bar & post-hand circuit breaker notices */
 .breaker-pill {color:#ffd485;font-weight:600}
@@ -770,6 +769,12 @@ dialog:has(.walkthrough) {width:min(550px,96vw)}
 .end.end-breaker {box-shadow:inset 3px 0 0 #ff944d}
 
 /* Setup quick-pick chips & breaker box */
+.chip-heading {display:flex;align-items:center;justify-content:space-between;margin-top:18px;font-weight:600}
+.buy-in-switch {display:flex;gap:2px;padding:3px;border-radius:10px;background:#100f1b;border:1px solid var(--line)}
+.buy-in-switch button {padding:7px 14px;border-radius:7px;font-size:13px;color:#b3aecb}
+.buy-in-switch button[aria-pressed=true] {color:white;background:#6945ce}
+.dialog-body .chip-fields label:not(.toggle) {margin-top:10px;align-content:end}
+#buyInPreview {display:block;margin-top:9px;font-size:13px;line-height:1.6;color:#c5b4ff;font-variant-numeric:tabular-nums}
 .quick-picks {display:flex;gap:5px;flex-wrap:wrap;margin-top:4px}
 .chip-pick {height:24px;padding:0 8px;border-radius:7px;background:#2a273d;border:1px solid #ffffff16;color:#cfc9e6;font-size:11px;font-weight:600}
 .chip-pick:hover {background:#3b3557;color:#fff}

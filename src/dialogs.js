@@ -1,8 +1,8 @@
 import { icon, card } from './art.js'
 import { pixelAvatar, FEATURED_AVATARS } from './pixel.js'
-import { escape, signed, team, scores, num, who, meTag, deltaTone, deltaScale, breakerSummary, bestCardsHtml } from './table.js'
+import { escape, signed, team, scores, num, who, meTag, deltaTone, stackTone, deltaScale, breakerSummary, bestCardsHtml } from './table.js'
 import { official, defaultModel, styles } from './ai.js'
-import { bestFive, handName, pot, roundChips, toCents } from './poker.js'
+import { bestFive, handName, pot, roundChips, toCents, startingStacks } from './poker.js'
 import { TEMPLATE_OPTIONS } from './names.js'
 import { evaluateTitle } from './titles.js'
 import { TITLE_RULES, TITLE_TIERS } from './titles.config.js'
@@ -98,11 +98,41 @@ const cardOptions = ({ continuous, burn = true, tracker }) =>
 export const cardRules = ({ continuous, burn, tracker }) =>
   `${continuous ? '连续牌堆' : '标准模式'} · 烧牌已${burn ? '开启' : '关闭'} · 记牌器已${tracker ? '开启' : '关闭'}`
 
+export function buyInSummary(size, { buyIn, buyInMode }) {
+  const stacks = startingStacks(size, buyIn, buyInMode)
+  const total = buyInMode === 'total' ? buyIn : roundChips(buyIn) * size
+  const count = stacks.findIndex((value) => value !== stacks[0])
+  const split = count > 0
+    ? `${count === 1 ? '首位' : '前 ' + count + ' 人各'} ${num(stacks[0])}，其余每人 ${num(stacks[count])}`
+    : `每人 ${num(stacks[0])}`
+  return `${size} 人 · ${split} · 合计 ${num(total)}`
+}
+
+function chipFields(size, { buyIn, buyInMode, bb }) {
+  const total = buyInMode === 'total'
+  return `<div class="chip-heading">初始筹码
+    <div class="buy-in-switch" role="group" aria-label="初始筹码分配方式">
+      <button type="button" data-do="buyInMode" data-mode="each" aria-pressed="${!total}">每人</button>
+      <button type="button" data-do="buyInMode" data-mode="total" aria-pressed="${total}">总额均分</button>
+    </div>
+  </div>
+  <div class="fields chip-fields">
+    <label><span id="buyInLabel">${total ? '筹码总额' : '每人筹码'}</span>
+      <input id="buyIn" type="number" step="0.01" value="${buyIn}" aria-describedby="buyInPreview">
+    </label>
+    <label>大盲注（小盲为一半）
+      <input id="blind" type="number" step="any" min="0.02" value="${bb}" placeholder="如 0.2、1、20">
+    </label>
+  </div>
+  <output id="buyInPreview" for="buyIn size">${buyInSummary(size, { buyIn, buyInMode })}</output>`
+}
+
 export function setup({
   size,
   style,
   bb,
   buyIn = 2000,
+  buyInMode = 'each',
   mode,
   teams,
   continuous,
@@ -131,14 +161,7 @@ export function setup({
     )}</select></label>
     <label>AI 名字模板<select id="nameTemplate">${options(TEMPLATE_OPTIONS, nameTemplate)}</select></label>
   </div>
-  <div class="fields">
-    <label>初始筹码（可小数/负数）
-      <input id="buyIn" type="number" step="any" value="${buyIn}" placeholder="如 2000、10.5、0">
-    </label>
-    <label>大盲注（小盲为一半）
-      <input id="blind" type="number" step="any" min="0.02" value="${bb}" placeholder="如 0.2、1、20">
-    </label>
-  </div>
+  ${chipFields(size, { buyIn, buyInMode, bb })}
   ${breakerFields(breaker)}
   <label class="toggle"><input type="checkbox" id="teams" ${
     teams ? 'checked' : ''
@@ -372,17 +395,15 @@ export function lobby(room, connected, rules = { buyIn: 2000, bb: 20, breaker: {
       .join('')}</div>
     ${
       host
-        ? `<div class="fields">
-            <label>初始筹码<input id="buyIn" type="number" step="any" value="${rules.buyIn}"></label>
-            <label>大盲注<input id="blind" type="number" step="any" min="0.02" value="${rules.bb}"></label>
-          </div>
+        ? `${chipFields(roster.length, rules)}
           ${breakerFields(rules.breaker)}`
-        : ''
+        : `<p class="note">${rules.buyInMode === 'total' ? '总额均分' : '按人设置'} · ${buyInSummary(roster.length, rules)}<br>
+            盲注 ${num(roundChips(rules.bb / 2))} / ${num(rules.bb)}，${bText}。</p>`
     }
     <p class="note">${
       teams
         ? '分队模式：点击成员右侧红/蓝队按钮即可自由分队（每队至少 1 人）。队分为队员累计净胜，队友不能看彼此底牌。'
-        : `初始筹码 ${num(rules.buyIn)}，盲注 ${num(roundChips(rules.bb / 2))} / ${num(rules.bb)}，${bText}。`
+        : ''
     }开局后离开的玩家由内置 AI 接替。</p>
     ${
       host
@@ -747,9 +768,9 @@ export function playerInfoPage(player, stats, isMe, showTeams) {
       </div>
     </div>
     <div class="player-stats-grid">
-      <div class="stat-tile"><span>当前筹码</span><b class="${toCents(player.stack) < 0 ? 'pnl-text loss' : ''}">${num(
+      <div class="stat-tile"><span>当前筹码</span><b class="pnl-text ${stackTone(player)}">${num(
     player.stack
-  )}</b></div>
+  )}</b><small>开局 ${num(player.initialStack)} · 变化 ${signed(player.stack - player.initialStack)}</small></div>
       <div class="stat-tile"><span>本桌累计盈亏</span><b class="pnl-text ${tableNetTone}">${signed(
     player.net || 0
   )}</b></div>

@@ -10,6 +10,15 @@ export const fromCents = (c) => Math.round(c) / 100
 export const roundChips = (n) => fromCents(toCents(n))
 export const chipStep = (bb) => (bb >= 10 ? 1 : bb >= 1 ? 0.1 : 0.01)
 
+// Assign indivisible cents in seat order, symmetrically for credits and debts.
+export function startingStacks(size, buyIn, buyInMode = 'each') {
+  const cents = toCents(buyIn)
+  if (buyInMode !== 'total') return Array(size).fill(fromCents(cents))
+  const share = Math.trunc(cents / size)
+  const extra = Math.abs(cents % size)
+  return Array.from({ length: size }, (_, i) => fromCents(share + (i < extra ? Math.sign(cents) : 0)))
+}
+
 export function normalizeBreaker(breaker) {
   const mode = ['zero', 'unlimited', 'custom'].includes(breaker?.mode) ? breaker.mode : 'zero'
   const maxLoss = mode === 'custom' && Number(breaker?.maxLoss) > 0 ? roundChips(Number(breaker.maxLoss)) : 0
@@ -180,7 +189,7 @@ export function cardsNeeded(size, burn) {
 function startHand(
   roster,
   {
-    number = 1, dealer = 0, bb = 20, buyIn = 2000, teams = false,
+    number = 1, dealer = 0, bb = 20, buyIn = 2000, buyInMode = 'each', teams = false,
     tracker = false, burn = true, continuous = false, lesson = false, breaker,
   },
   previous
@@ -191,8 +200,9 @@ function startHand(
   const normBb = roundChips(Number(bb))
   if (!Number.isFinite(normBb) || toCents(normBb) < 2) throw Error('大盲注至少为 0.02')
   const normBuyIn = Number.isFinite(Number(buyIn)) ? roundChips(Number(buyIn)) : 2000
-  if (normBreaker.mode === 'zero' && toCents(normBuyIn) <= 0)
-    throw Error('常规模式下初始筹码必须大于 0')
+  const initial = startingStacks(size, normBuyIn, buyInMode)
+  if (normBreaker.mode === 'zero' && initial.some((n) => n <= 0))
+    throw Error('常规模式下每人的初始筹码必须大于 0')
   if (lesson) dealer = 3
   // Reserve a full runout before dealing, even if the hand later ends early.
   const reuse = continuous && previous && previous.cards.length >= cardsNeeded(size, burn)
@@ -206,14 +216,7 @@ function startHand(
     // Seats remain fixed between hands. Archive only what this seat was allowed to see.
     const seen = reuse && tracker ? view(previous, i) : null
     const hasStack = typeof stack === 'number' && Number.isFinite(stack)
-    const resolvedStack =
-      normBreaker.mode === 'zero'
-        ? hasStack && toCents(stack) > 0
-          ? roundChips(stack)
-          : normBuyIn
-        : hasStack
-        ? roundChips(stack)
-        : normBuyIn
+    const carry = hasStack && (normBreaker.mode !== 'zero' || toCents(stack) > 0)
     return {
       id,
       name,
@@ -224,7 +227,8 @@ function startHand(
       team,
       online: online !== false,
       autoPilot: !!autoPilot,
-      stack: resolvedStack,
+      initialStack: initial[i],
+      stack: carry ? roundChips(stack) : initial[i],
       net: roundChips(net || 0),
       hole: [],
       ...(seen ? { priorSeen: [...(seen.players[i].priorSeen || []), ...seen.board, ...seen.players.flatMap((p) => p.hole)] } : {}),
@@ -248,6 +252,7 @@ function startHand(
     dealer,
     bb: normBb,
     buyIn: normBuyIn,
+    buyInMode,
     breaker: normBreaker,
     sbSeat,
     bbSeat,
@@ -286,7 +291,7 @@ export function nextHand(g, { resetTriggered = false } = {}) {
   const triggeredSeats = new Set((g.result.triggers || []).map((t) => t.seat))
   const nextPlayers = g.players.map((p, i) => {
     if (resetTriggered && triggeredSeats.has(i)) {
-      return { ...p, net: 0, stack: g.buyIn }
+      return { ...p, net: 0, stack: p.initialStack }
     }
     return p
   })

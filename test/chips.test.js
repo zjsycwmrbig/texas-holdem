@@ -1,0 +1,67 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { act, deal, nextHand, startingStacks, toCents, view } from '../src/poker.js'
+import { stackTone } from '../src/table.js'
+import { buyInSummary } from '../src/dialogs.js'
+import { Room } from '../src/room.js'
+
+const roster = (n) => Array.from({ length: n }, (_, id) => ({ id, kind: 'human' }))
+const total = { buyInMode: 'total', buyIn: -100, breaker: { mode: 'unlimited' } }
+
+test('per-player default and exact total split at cent precision for all table sizes', () => {
+  assert.deepEqual(startingStacks(3, 10.5), [10.5, 10.5, 10.5])
+  assert.deepEqual(startingStacks(3, -100, 'total'), [-33.34, -33.33, -33.33])
+  assert.match(buyInSummary(3, total), /首位 -33.34，其余每人 -33.33 · 合计 -100/)
+  for (let size = 2; size <= 6; size++) {
+    for (const amount of [-100.01, -0.01, 0, 0.02, 1, 100.03]) {
+      const cents = startingStacks(size, amount, 'total').map(toCents)
+      assert.equal(cents.reduce((a, b) => a + b, 0), toCents(amount))
+      assert.ok(Math.max(...cents) - Math.min(...cents) <= 1)
+    }
+  }
+  assert.throws(() => deal(roster(4), { buyInMode: 'total', buyIn: 0.03 }), /每人/)
+})
+
+test('negative balances use each seat’s starting amount across hands and guest views', () => {
+  const game = deal(roster(3), total)
+  assert.equal(stackTone(game.players[0]), 'flat')
+  act(game, game.actor, { type: 'fold' })
+  act(game, game.actor, { type: 'fold' })
+  const guest = view(game, 2)
+  assert.deepEqual(guest.players.map((p) => p.stack), [-33.34, -43.33, -23.33])
+  assert.deepEqual(guest.players.map(stackTone), ['flat', 'loss', 'gain'])
+  const next = nextHand(game)
+  assert.equal(next.buyInMode, 'total')
+  assert.deepEqual(next.players.map((p) => p.initialStack), [-33.34, -33.33, -33.33])
+  assert.deepEqual(next.players.map((p) => toCents(p.stack + p.paid)), [-3334, -4333, -2333])
+  assert.equal(stackTone({ initialStack: 100, stack: 99.99 }), 'loss')
+  assert.equal(stackTone({ initialStack: 0, stack: 0.01 }), 'gain')
+})
+
+test('rebuy and breaker reset restore individual shares including odd cents', () => {
+  const game = deal(roster(2), { buyInMode: 'total', buyIn: 100.01 })
+  act(game, game.actor, { type: 'fold' })
+  game.players[0].stack = 0
+  const rebuy = nextHand(game)
+  assert.equal(toCents(rebuy.players[0].stack + rebuy.players[0].paid), 5001)
+  const capped = deal(roster(2), { ...total, dealer: 1, buyIn: -100.01, breaker: { mode: 'custom', maxWin: 10 } })
+  act(capped, capped.actor, { type: 'fold' })
+  assert.equal(capped.players[0].net, 10)
+  const reset = nextHand(capped, { resetTriggered: true })
+  assert.equal(toCents(reset.players[0].stack + reset.players[0].paid), -5001)
+  assert.equal(reset.players[0].net, 0)
+})
+
+test('lobby broadcasts only public chip settings without refreshing the host form', () => {
+  const host = new Room({ repoId: 'test/chips', update: () => assert.fail('host form refreshed') })
+  const guest = new Room({ repoId: 'test/chips', code: '1234', update() {} })
+  guest.peer.hostId = 'host'
+  host.peer.broadcast = (msg) => guest.receive(msg, 'host')
+  host.setChipRules({ ...total, bb: 0.2, unrelated: true })
+  host.sync({ refresh: false })
+  assert.deepEqual(guest.chipRules, {
+    ...total, bb: 0.2, breaker: { mode: 'unlimited', maxLoss: 0, maxWin: 0 },
+  })
+  host.close()
+  guest.close()
+})

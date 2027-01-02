@@ -1,5 +1,5 @@
 import { RepoStorage, resolveRepoId } from './lib/repo-storage.js'
-import { deal, act, nextHand, roundChips, normalizeBreaker, toCents } from './poker.js'
+import { deal, act, nextHand, roundChips, normalizeBreaker, toCents, startingStacks } from './poker.js'
 import { localMove, remoteMove, settings, styles } from './ai.js'
 import { Room, nickname, turn } from './room.js'
 import { normalizeBrokerUrl } from './lib/lan-webrtc.js'
@@ -9,6 +9,7 @@ import { $, paint, paintFeed, preset, setAmount, escape, scores, team, meTag } f
 import {
   head,
   setup,
+  buyInSummary,
   aiForm,
   friendsPage,
   lobby,
@@ -59,6 +60,7 @@ let options = {
   mode: 'local',
   bb: 20,
   buyIn: 2000,
+  buyInMode: 'each',
   teams: false,
   nameTemplate: 'normal',
   breaker: { mode: 'zero', maxLoss: 0, maxWin: 0 },
@@ -365,7 +367,7 @@ function begin(lesson = false) {
   sessionId++
   recordedKey = ''
   overlayKey = ''
-  const { size, style, mode, teams, bb, buyIn, nameTemplate, breaker } = lesson
+  const { size, style, mode, teams, bb, buyIn, buyInMode, nameTemplate, breaker } = lesson
     ? {
         size: 5,
         mode: 'local',
@@ -384,7 +386,7 @@ function begin(lesson = false) {
   game = deal(
     roster.map((p, i) => ({ ...p, team: i % 2 })),
     {
-      lesson, teams, bb, buyIn, breaker, dealer: Math.max(0, size - 3),
+      lesson, teams, bb, buyIn, buyInMode, breaker, dealer: Math.max(0, size - 3),
       tracker: options.tracker, burn: options.burn, continuous: !lesson && options.continuous,
     }
   )
@@ -513,16 +515,24 @@ function setupPage() {
   sourceNote()
   breakerNote()
 }
-function ratioBase() {
-  const buyIn = Math.abs(Number($('buyIn')?.value) || 0)
-  if (buyIn > 0) return buyIn
+function chipDraft() {
+  const size = room ? room.roster.length : Number($('size').value)
+  const buyInMode = dialog.querySelector('[data-do="buyInMode"][aria-pressed="true"]').dataset.mode
+  const buyIn = roundChips($('buyIn').valueAsNumber)
+  return { size, buyInMode, buyIn }
+}
+function ratioBase({ size, buyInMode, buyIn } = chipDraft()) {
+  if (buyIn) return Math.abs(buyIn) / (buyInMode === 'total' ? size : 1)
   const bb = Math.abs(Number($('blind')?.value) || 0)
   return bb > 0 ? roundChips(bb * 100) : 2000
 }
 function ratioNote() {
-  const buyIn = Math.abs(Number($('buyIn')?.value) || 0)
-  const label = buyIn > 0 ? '初始筹码' : '100 倍大盲'
-  const base = ratioBase()
+  const { size, buyInMode, buyIn } = chipDraft()
+  $('buyInPreview').textContent = Number.isFinite(buyIn)
+    ? buyInSummary(size, { buyIn, buyInMode })
+    : '请填写初始筹码'
+  const label = buyIn ? '人均筹码绝对值' : '100 倍大盲'
+  const base = ratioBase({ size, buyInMode, buyIn })
   for (const [inputId, hintId] of [
     ['maxLoss', 'maxLossRatio'],
     ['maxWin', 'maxWinRatio'],
@@ -567,9 +577,9 @@ function sourceNote() {
         (config ? '已配置接口，每次行动可能产生费用。' : '请先在 AI 设置中配置接口。')
 }
 function readRules() {
-  const rawBuyIn = Number($('buyIn')?.value)
+  const { size, buyIn, buyInMode } = chipDraft()
   const rawBb = Number($('blind')?.value)
-  if (!Number.isFinite(rawBuyIn)) throw Error('请填写有效的初始筹码')
+  if (!Number.isFinite(buyIn)) throw Error('请填写有效的初始筹码')
   if (!Number.isFinite(rawBb) || toCents(rawBb) < 2) throw Error('大盲注至少为 0.02')
   const mode = $('breakerMode')?.value || 'zero'
   const rawLoss = Number($('maxLoss')?.value || 0)
@@ -579,11 +589,10 @@ function readRules() {
   if (mode === 'custom' && toCents(rawLoss) <= 0 && toCents(rawWin) <= 0)
     throw Error('保护熔断模式下请至少设置一项止损或止盈上限')
   const breaker = normalizeBreaker({ mode, maxLoss: rawLoss, maxWin: rawWin })
-  const buyIn = roundChips(rawBuyIn)
   const bb = roundChips(rawBb)
-  if (breaker.mode === 'zero' && toCents(buyIn) <= 0)
-    throw Error('常规模式下初始筹码必须大于 0（若要使用 0 或负数，请切换为无限制或保护熔断）')
-  return { buyIn, bb, breaker }
+  if (breaker.mode === 'zero' && startingStacks(size, buyIn, buyInMode).some((n) => n <= 0))
+    throw Error('常规模式下每人至少需要 0.01 筹码，使用 0 或负数请切换为无限制或保护熔断')
+  return { buyIn, buyInMode, bb, breaker }
 }
 function readSetup() {
   const rules = readRules()
@@ -656,29 +665,25 @@ function updateLobbyStatus() {
   const el = $('lobbyNetStatus')
   if (el && room) el.innerHTML = netStatusHtml(room)
 }
-function syncDraftLobbyRules() {
-  if (panel !== 'lobby' || !room?.host) return
-  try {
-    const rawBuyIn = Number($('buyIn')?.value)
-    const rawBb = Number($('blind')?.value)
-    const mode = $('breakerMode')?.value || options.breaker.mode
-    const rawLoss = Number($('maxLoss')?.value || 0)
-    const rawWin = Number($('maxWin')?.value || 0)
-    if (Number.isFinite(rawBuyIn)) options.buyIn = roundChips(rawBuyIn)
-    if (Number.isFinite(rawBb) && toCents(rawBb) >= 2) options.bb = roundChips(rawBb)
-    options.breaker = normalizeBreaker({
-      mode,
-      maxLoss: Number.isFinite(rawLoss) && rawLoss >= 0 ? rawLoss : 0,
-      maxWin: Number.isFinite(rawWin) && rawWin >= 0 ? rawWin : 0,
-    })
-  } catch {
-    /* ignore transient input */
-  }
+function syncDraftLobbyRules(publish = false) {
+  if (panel !== 'lobby' || !room?.host || !$('buyIn')) return
+  const { buyIn, buyInMode } = chipDraft()
+  const rawBb = $('blind').valueAsNumber
+  options.buyInMode = buyInMode
+  if (Number.isFinite(buyIn)) options.buyIn = buyIn
+  if (Number.isFinite(rawBb) && toCents(rawBb) >= 2) options.bb = roundChips(rawBb)
+  options.breaker = normalizeBreaker({
+    mode: $('breakerMode').value,
+    maxLoss: $('maxLoss').valueAsNumber,
+    maxWin: $('maxWin').valueAsNumber,
+  })
+  room.setChipRules(options)
+  if (publish) room.sync({ refresh: false })
 }
 function displayLobby() {
   if (room && !room.game) {
     syncDraftLobbyRules()
-    show('lobby', '好友房间', lobby(room, config, options))
+    show('lobby', '好友房间', lobby(room, config, room.chipRules))
     breakerNote()
     updateLobbyStatus()
   }
@@ -775,6 +780,7 @@ function joinRoom(host) {
       }
     },
   })
+  if (host) room.setChipRules(options)
   room.connect()
 }
 function leave() {
@@ -850,6 +856,13 @@ function backup() {
 
 const commands = {
   skipDeal,
+  buyInMode: (_, button) => {
+    for (const el of dialog.querySelectorAll('[data-do="buyInMode"]'))
+      el.setAttribute('aria-pressed', String(el === button))
+    $('buyInLabel').textContent = button.dataset.mode === 'total' ? '筹码总额' : '每人筹码'
+    ratioNote()
+    syncDraftLobbyRules(true)
+  },
   table: () => window.scrollTo({ top: 0, behavior: 'smooth' }),
   close: closePanel,
   setup: setupPage,
@@ -1042,6 +1055,7 @@ const commands = {
       input.value = target === 'blind' ? Math.max(0.02, value) : value
     }
     ratioNote()
+    syncDraftLobbyRules(true)
   },
   breakerPreset: (_, button) => {
     const modeEl = $('breakerMode')
@@ -1060,7 +1074,7 @@ const commands = {
     if ($('maxLoss')) $('maxLoss').value = cfg[1]
     if ($('maxWin')) $('maxWin').value = cfg[2]
     breakerNote()
-    ratioNote()
+    syncDraftLobbyRules(true)
   },
   tips: () => {
     profile.tips = !profile.tips
@@ -1151,7 +1165,7 @@ const commands = {
     <p>${room.host ? '你是房主' : '好友对局'}${
         netConfig.customWss ? ' · 自建 WSS：' + escape(netConfig.customWss) : ''
       }</p>
-    <p class="note">${cardRules(game)}</p>
+    <p class="note">${cardRules(game)}<br>${buyInSummary(game.players.length, game)}</p>
     ${game.teams ? '<div class="scores">' + scores(game) + '</div>' : ''}
     ${game.players
       .map(
@@ -1269,10 +1283,9 @@ document.addEventListener('input', (e) => {
 })
 document.addEventListener('change', async (e) => {
   if (e.target.id === 'source') sourceNote()
-  if (e.target.id === 'breakerMode') {
-    breakerNote()
-    syncDraftLobbyRules()
-  }
+  if (e.target.id === 'size') ratioNote()
+  if (e.target.id === 'breakerMode') breakerNote()
+  if (['buyIn', 'maxLoss', 'maxWin', 'blind', 'breakerMode'].includes(e.target.id)) syncDraftLobbyRules(true)
   if (room?.host && !room.game && ['group', 'continuous', 'tracker', 'burn'].includes(e.target.id)) {
     room[e.target.id === 'group' ? 'teams' : e.target.id] = e.target.checked
     room.sync()

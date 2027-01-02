@@ -48,6 +48,8 @@ export function deltaTone(delta) {
   return c > 0 ? 'gain' : c < 0 ? 'loss' : 'flat'
 }
 
+export const stackTone = (player) => deltaTone(player.stack - player.initialStack)
+
 export function deltaScale(delta, totalPot) {
   const ratio = totalPot > 0 ? Math.min(1, Math.abs(delta) / totalPot) : 0
   if (ratio >= 0.55) return { tier: 'lg', pct: Math.round(ratio * 100) }
@@ -239,7 +241,7 @@ function layout(g, me, { prevShown = new Set(), anim = true } = {}) {
         <div class="identity"><strong><span>${escape(p.name)}</span>${
         g.teams ? team(p) + meTag(!n) : !n ? meTag(true) : status ? '<em>' + status + '</em>' : ''
       }</strong>
-        <div class="stack${toCents(p.stack) < 0 ? ' negative' : ''}"><i></i>${num(p.stack)}</div></div>
+        <div class="stack pnl-text ${stackTone(p)}" title="开局 ${num(p.initialStack)} · 变化 ${signed(p.stack - p.initialStack)}"><i></i>${num(p.stack)}</div></div>
         ${actionText ? `<span class="plate-action action-tag ${actionCls}">${actionText}</span>` : ''}
         ${roleBadges(g, i)}
       </div>

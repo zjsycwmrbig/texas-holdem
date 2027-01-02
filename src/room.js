@@ -1,5 +1,5 @@
 import { LanPeer } from './lib/lan-webrtc.js'
-import { view, validMove } from './poker.js'
+import { view, validMove, normalizeBreaker } from './poker.js'
 import { pickRandomName, validTemplate } from './names.js'
 
 export const nickname = (s) =>
@@ -69,6 +69,7 @@ export class Room {
     this.tracker = false
     this.burn = true
     this.continuous = false
+    this.setChipRules({})
     this.rev = 0
     this.lastRev = 0
     this.peerMap = new Map() // peerId -> uid
@@ -295,6 +296,7 @@ export class Room {
         this.tracker = data.tracker === true
         this.burn = data.burn !== false
         this.continuous = data.continuous === true
+        this.setChipRules(data.chipRules || {})
         const mine = data.roster.find((p) => p.id === this.id)
         if (mine) {
           this.name = mine.name
@@ -469,21 +471,31 @@ export class Room {
     this.graceTimers.set(uid, timer)
   }
 
+  setChipRules({ buyIn, buyInMode, bb, breaker }) {
+    this.chipRules = {
+      buyIn: Number.isFinite(buyIn) ? buyIn : 2000,
+      buyInMode: buyInMode === 'total' ? 'total' : 'each',
+      bb: Number.isFinite(bb) ? bb : 20,
+      breaker: normalizeBreaker(breaker),
+    }
+  }
+
   lobbyState() {
     return {
       type: 'lobby', rev: this.rev, roster: this.roster, teams: this.teams,
       tracker: this.tracker, burn: this.burn, continuous: this.continuous,
+      chipRules: this.chipRules,
     }
   }
 
-  sync() {
+  sync({ refresh = true } = {}) {
     if (!this.host || this.closed) return
     this.rev += 1
     if (this.game) {
       for (const peerId of this.peer.getPeerIds()) this.sendState(peerId)
     } else {
       this.peer.broadcast(this.lobbyState())
-      this.update()
+      if (refresh) this.update()
     }
   }
 
