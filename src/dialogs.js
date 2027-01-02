@@ -89,12 +89,14 @@ function breakerFields(breaker = { mode: 'zero', maxLoss: 0, maxWin: 0 }) {
   </div>`
 }
 
-const cardOptions = ({ burn = true, tracker }) =>
-  `<label class="toggle"><input id="burn" type="checkbox" ${burn ? 'checked' : ''}>烧牌（翻牌、转牌、河牌前各盖掉一张）</label>
+const cardOptions = ({ continuous, burn = true, tracker }) =>
+  `<label class="toggle"><input id="continuous" type="checkbox" ${continuous ? 'checked' : ''}>连续牌堆</label>
+   <p class="note">默认标准模式，每手洗牌。开启后沿用余牌，余牌不够发完下一手才重洗。记牌器开启时会保留本副牌的已见记录。</p>
+   <label class="toggle"><input id="burn" type="checkbox" ${burn ? 'checked' : ''}>烧牌（翻牌、转牌、河牌前各盖掉一张）</label>
    <label class="toggle"><input id="tracker" type="checkbox" ${tracker ? 'checked' : ''}>记牌器（每人只标记自己看过的牌）</label>`
 
-export const cardRules = ({ burn, tracker }) =>
-  `烧牌已${burn ? '开启' : '关闭'} · 记牌器已${tracker ? '开启' : '关闭'}`
+export const cardRules = ({ continuous, burn, tracker }) =>
+  `${continuous ? '连续牌堆' : '标准模式'} · 烧牌已${burn ? '开启' : '关闭'} · 记牌器已${tracker ? '开启' : '关闭'}`
 
 export function setup({
   size,
@@ -103,6 +105,7 @@ export function setup({
   buyIn = 2000,
   mode,
   teams,
+  continuous,
   tracker,
   burn,
   nameTemplate = 'normal',
@@ -140,7 +143,7 @@ export function setup({
   <label class="toggle"><input type="checkbox" id="teams" ${
     teams ? 'checked' : ''
   }>分队计分（4 人或 6 人）</label>
-  ${cardOptions({ burn, tracker })}
+  ${cardOptions({ continuous, burn, tracker })}
   <p class="note" id="sourceNote"></p>
   <div class="dialog-actions"><button class="secondary" data-do="ai">${icon(
     'cpu',

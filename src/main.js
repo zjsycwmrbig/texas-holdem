@@ -383,7 +383,10 @@ function begin(lesson = false) {
   seat = tab = 0
   game = deal(
     roster.map((p, i) => ({ ...p, team: i % 2 })),
-    { lesson, teams, tracker: options.tracker, burn: options.burn, bb, buyIn, breaker, dealer: Math.max(0, size - 3) }
+    {
+      lesson, teams, bb, buyIn, breaker, dealer: Math.max(0, size - 3),
+      tracker: options.tracker, burn: options.burn, continuous: !lesson && options.continuous,
+    }
   )
   updated()
 }
@@ -408,12 +411,16 @@ function skipDeal() {
 }
 
 function presentGame(skip = false) {
-  const key = `${room?.code || 'solo-' + sessionId}-${game.number}`
+  const tableId = room?.code || 'solo-' + sessionId
+  const key = `${tableId}-${game.number}`
   // Network updates can arrive mid-flight. Drain the latest state after this sequence.
   if (currentDeal && lastFrame.key === key) return
   cancelDeal()
   const before = lastFrame
   lastFrame = dealFrame(game, key)
+  if (game.continuous && before?.key === `${tableId}-${game.number - 1}` && before.deckNumber < game.deckNumber) {
+    toast(`余牌不足，已重新洗牌 · 第 ${game.deckNumber} 副${game.tracker ? ' · 记牌器已清空' : ''}`)
+  }
   const canAnimate = !skip && profile.anim && !document.hidden && !matchMedia('(prefers-reduced-motion: reduce)').matches
   const steps = canAnimate ? dealPlan(game, before, lastFrame) : []
   if (steps.length) {
@@ -585,6 +592,7 @@ function readSetup() {
     style: $('style').value,
     mode: $('source').value,
     teams: $('teams').checked,
+    continuous: $('continuous').checked,
     tracker: $('tracker').checked,
     burn: $('burn').checked,
     nameTemplate: validTemplate($('nameTemplate')?.value),
@@ -805,7 +813,9 @@ function startRoom() {
   options = { ...options, ...rules }
   seat = tab = 0
   recordedKey = ''
-  game = room.game = deal(rosterWithTeams, { teams: !!room.teams, tracker: room.tracker, burn: room.burn, ...rules })
+  game = room.game = deal(rosterWithTeams, {
+    ...rules, teams: !!room.teams, tracker: room.tracker, burn: room.burn, continuous: room.continuous,
+  })
   hide()
   updated()
 }
@@ -1263,7 +1273,7 @@ document.addEventListener('change', async (e) => {
     breakerNote()
     syncDraftLobbyRules()
   }
-  if (room?.host && !room.game && ['group', 'tracker', 'burn'].includes(e.target.id)) {
+  if (room?.host && !room.game && ['group', 'continuous', 'tracker', 'burn'].includes(e.target.id)) {
     room[e.target.id === 'group' ? 'teams' : e.target.id] = e.target.checked
     room.sync()
   }

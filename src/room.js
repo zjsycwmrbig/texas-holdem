@@ -68,6 +68,7 @@ export class Room {
     this.roster = []
     this.tracker = false
     this.burn = true
+    this.continuous = false
     this.rev = 0
     this.lastRev = 0
     this.peerMap = new Map() // peerId -> uid
@@ -293,6 +294,7 @@ export class Room {
         this.teams = data.teams
         this.tracker = data.tracker === true
         this.burn = data.burn !== false
+        this.continuous = data.continuous === true
         const mine = data.roster.find((p) => p.id === this.id)
         if (mine) {
           this.name = mine.name
@@ -468,7 +470,10 @@ export class Room {
   }
 
   lobbyState() {
-    return { type: 'lobby', rev: this.rev, roster: this.roster, teams: this.teams, tracker: this.tracker, burn: this.burn }
+    return {
+      type: 'lobby', rev: this.rev, roster: this.roster, teams: this.teams,
+      tracker: this.tracker, burn: this.burn, continuous: this.continuous,
+    }
   }
 
   sync() {

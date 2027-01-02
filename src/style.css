@@ -52,6 +52,16 @@ main {height:calc(100svh - var(--header));min-height:620px;display:grid;grid-tem
 .bar-item {position:relative;padding-left:20px;white-space:nowrap}
 .bar-item:before {content:'';position:absolute;width:1px;height:12px;background:#ffffff26;left:0}
 .bar .plain {margin-left:auto;padding:8px}
+.deck-progress {color:#a7dbff}
+@media (max-width:1100px) {
+  .bar:has(.deck-progress) .breaker-pill {display:none}
+}
+@media (max-width:430px) {
+  .bar:has(.deck-progress) {gap:6px;font-size:11px}
+  .bar:has(.deck-progress) .bar-item {padding-left:6px}
+  .bar:has(.deck-progress) .mode {font-size:12px;gap:5px}
+  .bar:has(.deck-progress) .plain {padding:4px}
+}
 .scores {font-weight:600;gap:14px}
 .t0 {color:#ff939f}.t1 {color:#76c8ff}
 .stage {position:relative;isolation:isolate;container-type:size;align-self:center;justify-self:center;width:100%;height:100%;max-height:800px}
@@ -629,6 +639,7 @@ dialog:has(.walkthrough) {width:min(550px,96vw)}
 #tabs:has(button:nth-child(4)) button {font-size:12px}
 #tabs:has(button:nth-child(4)) svg {display:none}
 .tracker {padding-top:10px}
+.tracker-deck {font-size:12px;color:#91ccff;margin-bottom:8px}
 .tracker-summary,.tracker-key {display:flex;align-items:center;justify-content:space-between}
 .tracker-summary {font-size:13px;color:#ccc6e2}
 .tracker-summary strong {color:#fff}
@@ -637,6 +648,7 @@ dialog:has(.walkthrough) {width:min(550px,96vw)}
 .tracker [data-source="底牌"] {--mark:#ffcf70}
 .tracker [data-source="公共牌"] {--mark:#bfafff}
 .tracker [data-source="亮牌"] {--mark:#67e3c5}
+.tracker [data-source="此前"] {--mark:#91ccff}
 .tracker-grid {display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:5px 2px;text-align:center;align-items:center}
 .tracker-grid b,.tracker-grid small {font-size:12px}
 .tracker-grid small {color:#c4bcdf}

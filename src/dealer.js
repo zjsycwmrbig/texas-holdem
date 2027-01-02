@@ -1,4 +1,4 @@
-import { dealOrder, streets } from './poker.js'
+import { dealOrder, deck, streets } from './poker.js'
 import { card } from './art.js'
 
 const boardSizes = [0, 3, 4, 5]
@@ -7,6 +7,7 @@ const boardSizes = [0, 3, 4, 5]
 export function dealFrame(g, key) {
   return {
     key,
+    deckNumber: g.deckNumber,
     street: g.street,
     folded: g.history.filter((a) => a.label === '弃牌').map((a) => a.seat),
   }
@@ -39,7 +40,8 @@ export function pileCounts(g) {
   const burns = g.burn ? g.street : 0
   const folded = 2 * g.players.filter((p) => p.folded).length
   const dealt = g.undealt ? 0 : 2 * g.players.length
-  return { stock: 52 - dealt - burns - g.board.length, waste: burns + folded, burns, folded }
+  const start = g.stockAtDeal ?? deck.length
+  return { stock: start - dealt - burns - g.board.length, waste: deck.length - start + burns + folded, burns, folded }
 }
 
 // Hide the result and unturned board until the corresponding cards have landed.

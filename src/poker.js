@@ -169,9 +169,21 @@ export function dealOrder(size, dealer) {
   return Array.from({ length: size * 2 }, (_, i) => (dealer + 1 + i) % size)
 }
 
-export function deal(
+export function deal(roster, options = {}) {
+  return startHand(roster, options)
+}
+
+export function cardsNeeded(size, burn) {
+  return size * 2 + 5 + (burn ? 3 : 0)
+}
+
+function startHand(
   roster,
-  { number = 1, dealer = 0, bb = 20, buyIn = 2000, teams = false, tracker = false, burn = true, lesson = false, breaker } = {}
+  {
+    number = 1, dealer = 0, bb = 20, buyIn = 2000, teams = false,
+    tracker = false, burn = true, continuous = false, lesson = false, breaker,
+  },
+  previous
 ) {
   const size = roster.length
   if (size < 2 || size > 6 || (lesson && size !== 5)) throw Error('座位数无效')
@@ -182,11 +194,17 @@ export function deal(
   if (normBreaker.mode === 'zero' && toCents(normBuyIn) <= 0)
     throw Error('常规模式下初始筹码必须大于 0')
   if (lesson) dealer = 3
-  const cards = shuffled()
+  // Reserve a full runout before dealing, even if the hand later ends early.
+  const reuse = continuous && previous && previous.cards.length >= cardsNeeded(size, burn)
+  const cards = reuse ? [...previous.cards] : shuffled()
+  const stockAtDeal = cards.length
+  const deckNumber = reuse ? previous.deckNumber : (previous?.deckNumber ?? 0) + 1
   // Only the introductory example has a fixed hand and flop. Everything else is shuffled.
   const example = ['As', 'Qs', 'Qh', '8s', '4c']
   if (lesson) cards.splice(0, cards.length, ...cards.filter((c) => !example.includes(c)))
   const players = roster.map(({ id, name, kind, avatar, avatarKey, style, team, stack, net, online, autoPilot }, i) => {
+    // Seats remain fixed between hands. Archive only what this seat was allowed to see.
+    const seen = reuse && tracker ? view(previous, i) : null
     const hasStack = typeof stack === 'number' && Number.isFinite(stack)
     const resolvedStack =
       normBreaker.mode === 'zero'
@@ -209,6 +227,7 @@ export function deal(
       stack: resolvedStack,
       net: roundChips(net || 0),
       hole: [],
+      ...(seen ? { priorSeen: [...(seen.players[i].priorSeen || []), ...seen.board, ...seen.players.flatMap((p) => p.hole)] } : {}),
       bet: 0,
       paid: 0,
       actedAt: null,
@@ -235,6 +254,9 @@ export function deal(
     teams,
     tracker,
     burn,
+    continuous,
+    stockAtDeal,
+    deckNumber,
     lesson,
     players,
     cards,
@@ -268,12 +290,11 @@ export function nextHand(g, { resetTriggered = false } = {}) {
     }
     return p
   })
-  return deal(nextPlayers, {
-    ...g,
-    number: g.number + 1,
-    dealer: (g.dealer + 1) % g.players.length,
-    lesson: false,
-  })
+  return startHand(
+    nextPlayers,
+    { ...g, number: g.number + 1, dealer: (g.dealer + 1) % g.players.length, lesson: false },
+    g
+  )
 }
 
 export function legal(g) {
@@ -482,10 +503,11 @@ export function view(g, seat) {
   return {
     ...state,
     players: g.players.map((p, i) => {
-      const { actedAt, ...visible } = p
+      const { actedAt, priorSeen, ...visible } = p
       return {
         ...visible,
         hole: i === seat || (g.result?.showdown && !p.folded) ? [...p.hole] : [],
+        ...(seat === i && priorSeen ? { priorSeen: [...priorSeen] } : {}),
         ...(seat === i ? { actedAt } : {}),
       }
     }),

@@ -1,4 +1,4 @@
-import { legal, pot, streets, handName, bestFive, hands, ranks, roundChips, chipStep, toCents, fromCents, view } from './poker.js'
+import { legal, pot, streets, handName, bestFive, hands, ranks, roundChips, chipStep, toCents, fromCents, view, cardsNeeded } from './poker.js'
 import { card, chips, icon } from './art.js'
 import { pixelAvatar } from './pixel.js'
 import { teamTotals } from './room.js'
@@ -100,6 +100,8 @@ function topBar(g, room) {
     ${
       g.lesson
         ? `<button class="demo-entry" data-do="guide" data-index="0">${icon('play', 14)}动画带练</button>`
+        : g.continuous
+        ? `<span class="bar-item deck-progress">连续 · 第 ${g.deckNumber} 副 · 第 ${g.number} 手</span>`
         : `<span class="bar-item">第 ${g.number} 手</span>`
     }
     ${g.teams ? '<div class="scores">' + scores(g) + '</div>' : ''}
@@ -250,13 +252,14 @@ function layout(g, me, { prevShown = new Set(), anim = true } = {}) {
 
 function board(g) {
   const { stock, waste, burns, folded } = pileCounts(g)
+  const previous = waste - burns - folded
   const phase = g.result ? (g.result.showdown ? '摊牌' : '本手结束') : phases[g.street]
   return `<div class="pot">${chips()}<span>底池</span><strong>${num(pot(g))}</strong></div>
     <div class="board">${Array.from({ length: 5 }, (_, i) => card(g.board[i])).join('')}</div>
     <div class="street">
       <span class="pile stock">${card('?')}牌堆 <b>${stock}</b></span>
       <span class="phase">${phase}</span>
-      <span class="pile waste${waste ? '' : ' unused'}" title="烧牌 ${burns} 张 · 弃牌 ${folded} 张">${card('?')}废牌 <b>${waste}</b></span>
+      <span class="pile waste${waste ? '' : ' unused'}" title="${previous ? `此前已用 ${previous} 张 · ` : ''}烧牌 ${burns} 张 · 弃牌 ${folded} 张">${card('?')}废牌 <b>${waste}</b></span>
     </div>`
 }
 
@@ -545,7 +548,9 @@ function historyFeed(records) {
 function trackerHtml(g, me) {
   // Apply the same visibility rules to the host as to a guest.
   const visible = view(g, me)
-  const known = new Map(visible.board.map((c) => [c, '公共牌']))
+  const prior = visible.players[me].priorSeen || []
+  const known = new Map(prior.map((c) => [c, '此前']))
+  for (const c of visible.board) known.set(c, '公共牌')
   visible.players.forEach((p, i) => {
     for (const c of p.hole) known.set(c, i === me ? '底牌' : '亮牌')
   })
@@ -561,9 +566,11 @@ function trackerHtml(g, me) {
       return `<span class="tracker-cell ${s}" data-source="${source || ''}" role="img" aria-label="${label}" title="${label}">${sign}</span>`
     }).join('')
   ).join('')
+  const shuffleNext = g.result && pileCounts(g).stock < cardsNeeded(g.players.length, g.burn)
   return `<section class="tracker">
+    ${g.continuous ? `<div class="tracker-deck">第 ${g.deckNumber} 副 · ${shuffleNext ? '余牌不足，下一手重洗' : `此前已见 ${prior.length} 张`}</div>` : ''}
     <div class="tracker-summary">已见 ${known.size} 张<strong>未见 ${52 - known.size} 张</strong></div>
-    <div class="tracker-key"><span data-source="底牌">我的底牌</span><span data-source="公共牌">公共牌</span><span data-source="亮牌">对手亮牌</span></div>
+    <div class="tracker-key"><span data-source="底牌">我的底牌</span><span data-source="公共牌">公共牌</span><span data-source="亮牌">对手亮牌</span>${g.continuous ? '<span data-source="此前">此前</span>' : ''}</div>
     <div class="tracker-grid">
       ${values.map((r) => `<b>${rankLabel(r)}</b>`).join('')}
       ${cells}
