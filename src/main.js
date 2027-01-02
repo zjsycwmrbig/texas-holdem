@@ -1,11 +1,11 @@
 import { RepoStorage, resolveRepoId } from './lib/repo-storage.js'
-import { deal, act, nextHand, roundChips, normalizeBreaker, toCents, startingStacks, chipSettings } from './poker.js'
+import { deal, act, legal, nextHand, roundChips, normalizeBreaker, toCents, startingStacks, chipSettings } from './poker.js'
 import { localMove, remoteMove, settings, styles } from './ai.js'
 import { Room, nickname, turn } from './room.js'
 import { normalizeBrokerUrl } from './lib/lan-webrtc.js'
 import { icon } from './art.js'
 import { pixelAvatar, FEATURED_AVATARS } from './pixel.js'
-import { $, paint, paintFeed, preset, setAmount, escape, scores, team, meTag } from './table.js'
+import { $, paint, paintFeed, setAmount, escape, scores, team, meTag } from './table.js'
 import {
   head,
   setup,
@@ -337,6 +337,7 @@ function refresh() {
     return
   }
   paint(game, seat, room?.game ? room : null, profile.tips, tab, matchHistory, profile.anim !== false)
+  $('actions').inert = pending
   $('aiButton').classList.toggle('linked', !!config)
 }
 function bot(avatar, remote = false, style = '多种风格', botName = '') {
@@ -471,7 +472,8 @@ async function runAI() {
 
 function play(type) {
   if (currentDeal || seat !== game.actor || pending) return
-  const move = type === 'raise' ? { type, to: Number($('range').value) } : { type }
+  const move = type === 'maximum' ? { type: 'raise', to: legal(game).max }
+    : type === 'raise' ? { type, to: $('raiseTotal').valueAsNumber } : { type }
   if (!room || room.host) {
     act(game, seat, move)
     updated()
@@ -483,9 +485,7 @@ function play(type) {
   }
   clearPendingTimers()
   pending = true
-  $('actions')
-    .querySelectorAll('button')
-    .forEach((b) => (b.disabled = true))
+  $('actions').inert = true
   const sent = turn(game)
   pendingTimers.push(
     setTimeout(() => {
@@ -1082,9 +1082,6 @@ const commands = {
     $('feedBody').scrollTop = 0
     paintFeed(currentDeal?.preview || game, seat, tab, matchHistory)
   },
-  less: () => setAmount(game, roundChips(Number($('range').value) - game.bb)),
-  more: () => setAmount(game, roundChips(Number($('range').value) + game.bb)),
-  preset: (i) => setAmount(game, preset(game, i)),
   ai: openAI,
   test: (_, b) => testAI(b),
   saveAI: () => applyAI(),
@@ -1228,7 +1225,7 @@ document.addEventListener('click', async (e) => {
   const action = target.dataset.do
   if (!action) return
   try {
-    if (['fold', 'call', 'check', 'raise'].includes(action)) return play(action)
+    if (['fold', 'call', 'check', 'raise', 'maximum'].includes(action)) return play(action)
     if (commands[action]) await commands[action](Number(target.dataset.index), target)
   } catch (error) {
     toast(error.message)
@@ -1270,7 +1267,7 @@ document.addEventListener('input', (e) => {
       if (preview) preview.innerHTML = pixelAvatar(nickname(e.target.value) || '玩家', 'md', '')
     }
   }
-  if (e.target.id === 'range') setAmount(game, Number(e.target.value))
+  if (e.target.id === 'range' || e.target.id === 'raiseTotal') setAmount(game, e.target)
   const id = e.target.id
   if (['buyIn', 'maxLoss', 'maxWin', 'blind', 'smallBlind'].includes(id)) {
     if (id === 'blind' || id === 'smallBlind') $('autoBlind').checked = false

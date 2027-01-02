@@ -1,4 +1,4 @@
-import { legal, pot, streets, handName, bestFive, hands, ranks, roundChips, chipStep, toCents, fromCents, view, cardsNeeded } from './poker.js'
+import { legal, pot, streets, handName, bestFive, hands, ranks, roundChips, toCents, fromCents, view, cardsNeeded } from './poker.js'
 import { card, chips, icon } from './art.js'
 import { pixelAvatar } from './pixel.js'
 import { teamTotals } from './room.js'
@@ -10,6 +10,7 @@ const animState = {
   handKey: '',
   shownSeats: new Set(),
   hadResult: false,
+  betKey: '',
 }
 
 const formatter = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
@@ -382,56 +383,45 @@ function controls(g, seat, room, isNewResult = false, anim = true) {
     )} 行动
      ${actor.kind === 'remote' ? ' · DeepSeek' : ''}</div>`
   }
+  return betControls(g)
+}
+
+export function betControls(g) {
   const { call, min, max, canRaise, unlimited, available } = legal(g)
-  const step = chipStep(g.bb)
   const callAllIn = !unlimited && toCents(call) >= toCents(available)
-  const presetLabels = unlimited ? ['最小', '1/2 池', '满池', '2 倍池'] : ['最小', '1/2 池', '满池', '全下']
-  return `<div class="raise-tools ${canRaise ? '' : 'inactive'}">
-      <div class="range-line">
-        <button data-do="less" aria-label="减少加注">${icon('minus', 16)}</button>
-        <input id="range" type="range" aria-label="加注总额" min="${min}" max="${max}" step="${step}" value="${min}" ${
-    canRaise ? '' : 'disabled'
-  }>
-        <button data-do="more" aria-label="增加加注">${icon('plus', 16)}</button>
-      </div>
-      <div class="presets">${presetLabels
-        .map((text, i) => `<button data-do="preset" data-index="${i}">${text}</button>`)
-        .join('')}</div>
-    </div>
+  const adjustable = canRaise && toCents(min) < toCents(max)
+  const totalLabel = g.target ? '加注至' : '下注至'
+  const bounds = `min="${min}" max="${max}" step="0.01" value="${min}"`
+  const reason = canRaise ? '仅可梭哈加注' : callAllIn ? '跟注将投入全部可用额度' : '本轮不能再加注'
+  const editor = adjustable ? `<div class="raise-tools">
+      <label>${totalLabel}<input id="raiseTotal" type="number" inputmode="decimal" ${bounds}></label>
+      <input id="range" type="range" aria-label="本轮下注总额" ${bounds}>
+      <span>${num(min)} 至 ${num(max)}</span>
+    </div>` : `<div class="raise-note">${reason}</div>`
+  return `${editor}
     <div class="moves">
       <button class="fold" data-do="fold">弃牌</button>
-      <button class="call" data-do="${toCents(call) > 0 ? 'call' : 'check'}">${
-    toCents(call) > 0 ? (callAllIn ? '全下 ' : '跟注 ') + num(call) : '过牌'
-  }</button>
-      <button class="raise" data-do="raise" ${canRaise ? '' : 'disabled'}><span id="verb">${
-    toCents(g.target) > 0 ? '加注至' : '下注'
-  }</span> <b id="amount">${canRaise ? num(min) : '—'}</b></button>
+      <button class="call" data-do="${call ? 'call' : 'check'}">${call ? (callAllIn ? '梭哈跟注' : '跟注') : '过牌'}<small>${call ? '投入 ' + num(call) : '无需投入'}</small></button>
+      ${adjustable ? `<button class="raise" data-do="raise">自定义<small id="amount">投入 ${num(min - g.players[g.actor].bet)}</small></button>` : ''}
+      ${canRaise ? `<button class="shove" data-do="maximum">${unlimited ? '本轮最大' : '梭哈'}<small>投入 ${num(max - g.players[g.actor].bet)}</small></button>` : ''}
     </div>`
 }
 
-export function setAmount(g, value) {
-  const l = legal(g)
-  if (!l?.canRaise) return
-  const a = roundChips(Math.max(l.min, Math.min(l.max, value)))
-  $('range').value = a
-  $('range').style.setProperty('--progress', (100 * (a - l.min)) / (l.max - l.min || 1) + '%')
-  $('amount').textContent = num(a)
-  $('verb').textContent = !l.unlimited && toCents(a) === toCents(l.max) ? '全下至' : toCents(g.target) > 0 ? '加注至' : '下注'
-  document
-    .querySelectorAll('.presets button')
-    .forEach((el, i) => el.classList.toggle('chosen', toCents(a) === toCents(preset(g, i))))
-}
-
-export function preset(g, i) {
-  const { min, max, call, unlimited } = legal(g)
-  const size = roundChips(pot(g) + call)
-  const vals = [
-    min,
-    roundChips(g.target + size / 2),
-    roundChips(g.target + size),
-    unlimited ? roundChips(g.target + size * 2) : max,
-  ]
-  return roundChips(Math.max(min, Math.min(max, vals[i])))
+export function setAmount(g, input) {
+  const range = $('range')
+  const total = $('raiseTotal')
+  const submit = $('actions').querySelector('[data-do="raise"]')
+  if (input === range) total.value = range.value
+  const valid = total.validity.valid && Number.isFinite(total.valueAsNumber)
+  submit.disabled = !valid
+  if (!valid) {
+    $('amount').textContent = '金额无效'
+    return
+  }
+  range.value = total.value
+  const progress = (total.valueAsNumber - Number(range.min)) / (range.max - range.min)
+  range.style.setProperty('--progress', 100 * progress + '%')
+  $('amount').textContent = '投入 ' + num(total.valueAsNumber - g.players[g.actor].bet)
 }
 
 export function coach(g, me, enabled) {
@@ -456,7 +446,7 @@ export function coach(g, me, enabled) {
     hint =
       '你的黑桃 Q 和桌上的红桃 Q 凑成了一对。对手刚放了 40。点“跟注 40”就能继续，底池会从 140 变成 180。点“弃牌”会退出这一手。'
   else if (l && !l.unlimited && toCents(call) > 0 && toCents(call) >= toCents(l.available))
-    hint = `要跟注，你得放入剩余可用额度 ${num(call)} 筹码。这叫全下，之后不用再行动。弃牌则保留这 ${num(
+    hint = `要跟注，你得放入剩余可用额度 ${num(call)} 筹码。这叫梭哈（全下），之后不用再行动。弃牌则保留这 ${num(
       call
     )}，放弃本手。`
   else if (toCents(call) > 0)
@@ -662,10 +652,15 @@ export function paint(g, seat, room, tips, tab, records = [], anim = true) {
   $('seats').className = 'size' + g.players.length
   $('seats').innerHTML = layout(g, seat, { prevShown, anim })
   $('center').innerHTML = board(g)
-  $('actions').innerHTML = dealing
-    ? '<div class="wait"><span class="pulse"></span><span id="dealStatus">发牌中</span><button class="secondary" data-do="skipDeal">跳过动画</button></div>'
-    : controls(g, seat, room, isNewResult, anim)
-  if (g.actor === seat) setAmount(g, legal(g).min)
+  // Keep the live slider and input focus during same-turn preference and network updates.
+  const betKey = !g.result && g.actor === seat && !room?.reconnecting
+    ? `${handKey}-${seat}-${g.history.length}-${g.street}-${g.target}-${g.players[seat].bet}-${legal(g).max}` : ''
+  if (!betKey || betKey !== animState.betKey) {
+    $('actions').innerHTML = dealing
+      ? '<div class="wait"><span class="pulse"></span><span id="dealStatus">发牌中</span><button class="secondary" data-do="skipDeal">跳过动画</button></div>'
+      : controls(g, seat, room, isNewResult, anim)
+    animState.betKey = betKey
+  }
   const coachEl = $('coach')
   coachEl.hidden = !tips
   coachEl.innerHTML = !tips ? '' : dealing

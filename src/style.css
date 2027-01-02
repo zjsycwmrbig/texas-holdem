@@ -167,21 +167,24 @@ main {height:calc(100svh - var(--header));min-height:620px;display:grid;grid-tem
 }
 #actions,#coach,.feed {background:var(--panel);border:1px solid var(--line);border-radius:18px}
 #actions {display:flex;align-items:center;justify-content:center;gap:clamp(18px,3vw,46px);padding:18px 22px;background:linear-gradient(115deg,#1c1c2b,#1b1929)}
-.raise-tools {width:37%;display:grid;gap:11px}
-.inactive {opacity:.35;pointer-events:none}
-.range-line,.presets,.moves,.wait,.end {display:flex;align-items:center;gap:10px}
-.range-line button {width:25px;height:25px;background:#343346;border-radius:50%;flex:none}
-input[type=range] {flex:1;min-width:0;width:100%;margin:0;appearance:none;height:5px;background:linear-gradient(to right,#b398ff var(--progress,0%),#413e55 var(--progress,0%));border-radius:8px;cursor:pointer}
-input[type=range]::-webkit-slider-thumb {appearance:none;background:#c1abff;box-shadow:0 0 9px #9464ff86;border-radius:50%;border:2px solid #e1d6ff;height:15px;width:15px}
-.presets {gap:6px}
-.presets button {flex:1;background:#2b2a3c;font-size:12px;height:27px;color:#c8c4d9;border-radius:7px}
-.presets .chosen {background:#3c3157;color:#c9b5ff}
-.moves {flex:1;gap:12px}
-.moves button {height:60px;border-radius:13px;flex:1;font-size:clamp(15px,1.26vw,20px);font-weight:600;padding:0 8px}
-.moves .fold {background:#302f40;color:#e4dfef;flex:.78}
+.raise-tools {width:36%;display:grid;grid-template-columns:auto 1fr;align-items:center;column-gap:8px}
+.raise-tools label {display:flex;align-items:center;gap:8px;font-size:13px;color:#dcd3ff}
+#raiseTotal {width:92px;min-width:0;height:36px;text-align:center;font-size:16px;background:#11111e;border:1px solid #60547c;border-radius:8px;appearance:textfield}
+#raiseTotal::-webkit-inner-spin-button {appearance:none}
+#raiseTotal:invalid {border-color:var(--loss)}
+.raise-tools>span {text-align:right;font-size:12px;color:#b5accd;overflow-wrap:anywhere}
+.raise-note {font-size:14px;color:#d4cbea}
+#range {grid-area:2/1/3/3;min-width:0;width:100%;margin:0;appearance:none;height:40px;background:linear-gradient(to right,#b398ff var(--progress,0%),#514d69 var(--progress,0%)) center/100% 6px no-repeat;cursor:pointer;touch-action:none;accent-color:#c1abff}
+#range::-webkit-slider-thumb {appearance:none;background:#c1abff;box-shadow:0 0 9px #9464ff86;border-radius:50%;border:2px solid #e1d6ff;height:20px;width:20px}
+.moves,.wait,.end {display:flex;align-items:center;gap:10px}
+.moves {flex:1;min-width:0;gap:10px}
+.moves button {height:64px;border-radius:10px;flex:1;min-width:0;font-size:16px;font-weight:600;padding:0 4px;flex-direction:column;gap:4px}
+.moves small {font-size:12px;font-weight:500;white-space:normal;overflow-wrap:anywhere;max-width:100%;line-height:1.2}
+.moves .fold {background:#302f40;color:#e4dfef;flex:.58}
 .moves .call,.primary {background:linear-gradient(120deg,#9976ff,#7d52ed);color:#fff;box-shadow:inset 0 1px #ffffff3d,0 4px 18px #7541fd30}
-.moves .raise {background:#a679ff1c;color:#c8afff;border:1px solid #b084ff8a;flex:1.2;gap:5px}
-.moves b {font-weight:inherit}
+.moves .raise {background:#a679ff1c;color:#d4c0ff;border:1px solid #b084ff8a}
+.moves .shove {background:#ff994412;color:#ffca88;border:1px solid #ffa54075}
+#actions[inert] .moves {opacity:.6}
 .wait {color:#c1bad6}
 .pulse {width:9px;height:9px;border-radius:50%;background:#af93ff;animation:pulse 1.3s infinite}
 @keyframes pulse {70%{box-shadow:0 0 0 8px #b58cff00}0%{box-shadow:0 0 0 0 #b58cff9c}}
@@ -223,7 +226,7 @@ aside {display:flex;flex-direction:column;gap:18px;min-height:0}
 .mini svg:last-child {width:.48em;bottom:7%}
 @media (hover:hover) {
   nav button:hover,.plain:hover,.icon-btn:hover,.mode:hover,#tabs button:hover {color:white}
-  .moves button:hover:not(:disabled),.primary:hover:not(:disabled),.secondary:hover,#aiButton:hover,.presets button:hover,.range-line button:hover {filter:brightness(1.17)}
+  .moves button:hover:not(:disabled),.primary:hover:not(:disabled),.secondary:hover,#aiButton:hover {filter:brightness(1.17)}
 }
 @media (prefers-reduced-motion:reduce) {*,*::before,*::after {animation:none!important;transition:none!important}}
 
@@ -297,7 +300,6 @@ h2 {font-size:19px}h3 {font-size:16px;margin:22px 0 9px}
   .board .playing {font-size:6.8cqw}
   #actions {gap:16px;padding:15px}
   .moves {gap:8px}
-  .presets button {font-size:11px}
   #feedBody {padding-inline:14px}
   .stage {max-height:630px}
 }
@@ -375,13 +377,14 @@ h2 {font-size:19px}h3 {font-size:16px;margin:22px 0 9px}
   .size3 :is(.pos1,.pos2) .bet-group,.size5 :is(.pos2,.pos3) .bet-group {left:50%;right:auto;top:calc(100% + 29px);transform:translateX(-50%)}
   :is(.size4,.size5,.size6) .pos1 .bet-group,.size6 .pos2 .bet-group {top:-9px;left:0;transform:translateY(-100%)}
   .size4 .pos3 .bet-group,.size5 .pos4 .bet-group,.size6 :is(.pos4,.pos5) .bet-group {top:-9px;left:auto;right:0;transform:translateY(-100%)}
-  #actions {flex-direction:column;padding:10px 12px;gap:13px;border-radius:15px}
-  .raise-tools {display:flex;width:100%;gap:12px;align-items:center}
-  .range-line {gap:7px;flex:1}
-  .presets {width:52%;gap:4px}
-  .presets button {font-size:11px;height:30px}
-  .moves {width:100%;gap:7px}
-  .moves button {height:52px;border-radius:10px;padding:0 5px;font-size:15px}
+  #actions {flex-direction:column;padding:10px 12px;gap:8px;border-radius:15px}
+  .raise-tools {width:100%;column-gap:12px}
+  .raise-tools label {grid-row:1/3;gap:6px}
+  #range {grid-area:1/2;height:32px}
+  .raise-tools>span {text-align:center;font-size:11px;line-height:1.1}
+  .moves {width:100%;gap:6px;flex:none}
+  .moves button {height:54px;border-radius:8px;padding:0 2px;font-size:15px}
+  .moves small {font-size:11px}
   .end {display:grid;grid-template-columns:1fr;gap:8px;text-align:left}
   .end-buttons {display:grid;grid-template-columns:1fr 1fr;gap:8px;width:100%}
   aside {display:flex;gap:14px;margin-top:12px}
@@ -408,11 +411,9 @@ h2 {font-size:19px}h3 {font-size:16px;margin:22px 0 9px}
   .seat:not(.hero) {--portrait:25px;--inset:34px}
   .seat:not(.hero) .bet-chip {padding-inline:2px;gap:2px}
   .moves button {font-size:13px}
-  .presets {width:55%}
   .seat:not(.hero) .identity strong span {max-width:2em}
   .dialog-body {padding-inline:12px}
   .dialog-actions .secondary {padding:0 9px}
-  .range-line button {width:22px;height:22px}
 }
 
 .shown {top:99%;z-index:1}

@@ -8,7 +8,6 @@ export const rank = (c) => ranks.indexOf(c[0]) + 2
 export const toCents = (n) => Math.round(Number(n) * 100)
 export const fromCents = (c) => Math.round(c) / 100
 export const roundChips = (n) => fromCents(toCents(n))
-export const chipStep = (bb) => (bb >= 10 ? 1 : bb >= 1 ? 0.1 : 0.01)
 
 // Assign indivisible cents in seat order, symmetrically for credits and debts.
 export function startingStacks(size, buyIn, buyInMode = 'each') {
