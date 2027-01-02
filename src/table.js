@@ -1,4 +1,4 @@
-import { legal, pot, streets, handName, bestFive, hands, ranks, roundChips, chipStep, toCents } from './poker.js'
+import { legal, pot, streets, handName, bestFive, hands, ranks, roundChips, chipStep, toCents, fromCents } from './poker.js'
 import { card, chips, icon } from './art.js'
 import { pixelAvatar } from './pixel.js'
 import { teamTotals } from './room.js'
@@ -108,6 +108,39 @@ function topBar(g, room) {
   }">${room ? icon('exit') + '<span>离开</span>' : icon('reload', 16) + '<span>重新开局</span>'}</button>`
 }
 
+export function betHistory(history, seat) {
+  const bets = []
+  let streetTotal = 0
+  for (const { street, seat: actor, label, amount } of history) {
+    if (actor !== seat || !amount) continue
+    if (street !== bets.at(-1)?.street) streetTotal = 0
+    // Raises are logged as the new street total. Blinds and calls are increments.
+    const cents = toCents(amount)
+    const added = label === '加注至' || label === '全下至' ? cents - streetTotal : cents
+    streetTotal += added
+    bets.push({ street, label: actionDisplay(label).text, added: fromCents(added) })
+  }
+  return bets
+}
+
+export function betBadge(g, i) {
+  const p = g.players[i]
+  const paid = num(p.paid)
+  const name = escape(p.name)
+  const rows = betHistory(g.history, i)
+    .map(({ street, label, added }) =>
+      `<div class="bet-line"><span>${phases[street]}</span>${escape(label)}<b>+${num(added)}</b></div>`
+    )
+    .join('')
+  return `<div class="bet-total" title="" tabindex="0" role="group" aria-label="${name}本手已投入 ${paid}" aria-describedby="bets-${i}">
+    <span class="bet-chip${p.paid ? '' : ' unbet'}">${paid}</span>
+    <div class="bet-detail" role="tooltip" id="bets-${i}">
+      <div class="bet-heading"><strong>${name}</strong>本手已投 <b>${paid}</b></div>
+      ${rows || '<div class="bet-empty">本手尚未投入筹码</div>'}
+    </div>
+  </div>`
+}
+
 function layout(g, me, { isNewHand = false, prevShown = new Set(), anim = true } = {}) {
   const totalPot = pot(g)
   const triggerBySeat = new Map()
@@ -177,17 +210,14 @@ function layout(g, me, { isNewHand = false, prevShown = new Set(), anim = true }
         actionCls = mapped.cls
       }
 
-      // Table-side bet area shows ONLY the numeric bet chip during play, or the PnL badge after showdown.
-      let tableBadge = ''
+      let deltaBadge = ''
       if (g.result) {
         const delta = roundChips((g.result.payouts[i] || 0) - p.paid)
         const tone = deltaTone(delta)
         const { tier } = deltaScale(delta, totalPot)
         if (toCents(delta) !== 0 || winner) {
-          tableBadge = `<div class="seat-delta ${tone} tier-${tier}">${signed(delta)}</div>`
+          deltaBadge = `<div class="seat-delta ${tone} tier-${tier}">${signed(delta)}</div>`
         }
-      } else if (toCents(p.bet) > 0) {
-        tableBadge = `<span class="bet-chip"><i></i>${num(p.bet)}</span>`
       }
 
       const newlyShown = shown && !prevShown.has(i)
@@ -215,7 +245,8 @@ function layout(g, me, { isNewHand = false, prevShown = new Set(), anim = true }
         ${actionText ? `<span class="plate-action action-tag ${actionCls}">${actionText}</span>` : ''}
         ${roleBadges(g, i)}
       </div>
-      ${tableBadge ? `<div class="bet-group">${tableBadge}</div>` : ''}
+      ${betBadge(g, i)}
+      ${deltaBadge ? `<div class="bet-group">${deltaBadge}</div>` : ''}
     </div>`
     })
     .join('')

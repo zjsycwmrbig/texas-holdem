@@ -92,34 +92,33 @@ main {height:calc(100svh - var(--header));min-height:620px;display:grid;grid-tem
 .back {background:#ddd5ff;padding:.055em;box-shadow:0 .08em .15em #0e071d99}
 .back i {display:block;width:100%;height:100%;border-radius:.07em;background:center/60% no-repeat url('../assets/logo.svg'),repeating-linear-gradient(45deg,#a795dc55 0 .026em,transparent .026em .145em),repeating-linear-gradient(-45deg,#a795dc55 0 .026em,transparent .026em .145em),#382b74;box-shadow:inset 0 0 0 .04em #695599}
 .avatar {display:block;border-radius:50%;width:100%;height:100%}
-.seat {--height:clamp(48px,min(6.1cqw,10.8cqh),72px);position:absolute;top:var(--y);left:var(--x);transform:translate(-50%,-50%);width:max-content;display:grid;justify-items:center}
-.plate {height:var(--height);position:relative;display:flex;align-items:center;gap:10px;min-width:clamp(124px,14cqw,170px);border-radius:36px 17px 17px 36px;padding:4px 16px 4px 4px;background:linear-gradient(#282637,#1c1a2b);border:1px solid #514b68;box-shadow:0 5px 12px #0d052d6b}
-.portrait {width:calc(var(--height) - 10px);height:calc(var(--height) - 10px);border-radius:50%;box-shadow:0 0 0 1px #ffffff48}
-.identity {display:grid;gap:4px}
+.seat {--height:clamp(68px,7cqw,82px);--portrait:clamp(40px,5cqw,58px);--inset:calc(var(--portrait) + 15px);position:absolute;top:var(--y);left:var(--x);transform:translate(-50%,-50%);width:max-content;display:grid;justify-items:center}
+.plate {grid-area:1/1;width:100%;height:var(--height);position:relative;display:flex;align-items:center;gap:10px;min-width:clamp(124px,14cqw,170px);border-radius:36px 17px 17px 36px;padding:4px 16px 4px 4px;background:linear-gradient(#282637,#1c1a2b);border:1px solid #514b68;box-shadow:0 5px 12px #0d052d6b}
+.portrait {width:var(--portrait);height:var(--portrait);border-radius:50%;box-shadow:0 0 0 1px #ffffff48}
+.identity {display:grid;gap:2px;padding-bottom:21px}
 .identity strong,.stack,.bet {display:flex;align-items:center;gap:6px}
 .identity strong {font-size:clamp(13px,1.5cqw,17px);font-weight:600}
 .identity strong span {max-width:4em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .identity em,.team {font-weight:600;font-style:normal;font-size:10px;line-height:1.4;border-radius:4px;color:#c2acf9;background:#ac87ff24;padding:0 4px}
 .team.t0 {color:#ff939f;background:#ff939f20}.team.t1 {color:#76c8ff;background:#76c8ff20}
 .stack {font:600 clamp(12px,1.4cqw,16px)/1.15 Arial,sans-serif;color:#e5e1ef;letter-spacing:.02em}
-.stack i,.bet-chip i,.row-amount i {border-radius:50%;background:repeating-conic-gradient(#ffe8a1 0 25deg,#dc8b32 25deg 60deg);width:12px;height:12px;box-shadow:0 1px #a75925;display:grid;place-items:center;flex:none}
-.stack i:after,.bet-chip i:after,.row-amount i:after {content:'';border-radius:50%;background:#f8bd54;width:58%;height:58%;border:.8px solid #ffdf86}
+.stack i,.row-amount i {border-radius:50%;background:repeating-conic-gradient(#ffe8a1 0 25deg,#dc8b32 25deg 60deg);width:12px;height:12px;box-shadow:0 1px #a75925;display:grid;place-items:center;flex:none}
+.stack i:after,.row-amount i:after {content:'';border-radius:50%;background:#f8bd54;width:58%;height:58%;border:.8px solid #ffdf86}
 .dealer {position:absolute;right:-10px;top:-7px;width:23px;height:23px;border-radius:50%;border:2px solid #fdfbf4;box-shadow:0 2px 6px #0005,inset 0 0 0 1px #aaa8b6;color:#23202f;display:grid;place-items:center;background:#f8f6f3;font:800 13px Arial}
 .pocket {position:absolute;top:72%;gap:0}
 .pocket .playing {font-size:clamp(24px,min(3.6cqw,6.4cqh),48px);transform:rotate(-11deg);margin:0 -.08em}
 .pocket .playing+span {transform:rotate(11deg)}
-.bet-group {display:flex;align-items:center;justify-content:center;gap:5px;position:absolute;top:calc(100% + min(6cqw,9cqh));white-space:nowrap;z-index:2}
+.bet-group {position:absolute;white-space:nowrap;z-index:4;left:calc(100% + 8px);top:50%;transform:translateY(-50%)}
 .current .plate {border-color:#bd9bff;box-shadow:0 0 0 2px #9664fc,0 0 25px #854afea8,0 5px 16px #10072680;background:linear-gradient(#392960,#292040)}
 .folded .pocket,.folded .plate {filter:saturate(.3);opacity:.6}
 .winner .plate {border-color:#ffdb8f;box-shadow:0 0 15px #ffbf5088}
 .win {color:#ffe8a3;background:#372239}
-.hero {--x:50%;--y:87.5%;--height:clamp(52px,min(6.4cqw,11cqh),74px)}
+.hero {--x:50%;--y:87.5%}
 .hero .pocket {top:auto;bottom:78%}
 .hero .pocket .playing {font-size:clamp(50px,min(7.4cqw,12.7cqh),100px);margin:0 -.035em;transform:rotate(-9deg)}
 .hero .pocket .playing+span {transform:rotate(9deg)}
 .hero .plate {min-width:clamp(140px,16cqw,190px)}
 .hero .identity strong span {max-width:6em}
-.hero .bet-group {top:18%;left:108%}
 .size2 .pos1,.size3 .pos1,.size3 .pos2,.size4 .pos2,.size5 .pos2,.size5 .pos3,.size6 .pos3 {--y:13%;--x:50%}
 .size3 .pos1,.size5 .pos2 {--x:32%}
 .size3 .pos2,.size5 .pos3 {--x:68%}
@@ -128,8 +127,22 @@ main {height:calc(100svh - var(--header));min-height:620px;display:grid;grid-tem
 .size6 .pos1,.size6 .pos5 {--y:61%}
 .size6 .pos2,.size6 .pos4 {--y:24%}
 .size6 .pos2 {--x:19%}.size6 .pos4 {--x:81%}
-:is(.size4,.size5,.size6) .pos1 .bet-group,.size6 .pos2 .bet-group {left:105%;top:45%}
-.size4 .pos3 .bet-group,.size5 .pos4 .bet-group,.size6 :is(.pos4,.pos5) .bet-group {right:105%;top:45%}
+.size6 .pos3 .bet-group,.size4 .pos2 .bet-group {top:5px}
+.size3 .pos1 .bet-group,.size5 .pos2 .bet-group {left:auto;right:calc(100% + 8px)}
+@media (min-width:741px) {
+  :is(.size4,.size5,.size6) .pos1 .bet-group,.size4 .pos3 .bet-group,.size5 .pos4 .bet-group,.size6 .pos5 .bet-group {left:50%;top:calc(100% + clamp(38px,min(5.2cqw,9.2cqh),70px) + 5px);transform:translateX(-50%)}
+  .size6 :is(.pos2,.pos4) .bet-group {left:0;top:-12px;transform:translateY(-100%)}
+  .size6 .pos4 .bet-group {left:auto;right:0}
+  @container (max-width:800px) {
+    .seat {--portrait:36px;--inset:48px}
+    .plate {gap:7px}
+    .seat .bet-total {margin-right:7px}
+    .seat .bet-chip {font-size:12px;padding-inline:4px}
+    .seat .bet-group .seat-delta {font-size:13px;padding:4px 7px}
+    .size6 .pos2 {--x:15%}
+    .size6 .pos4 {--x:85%}
+  }
+}
 #actions,#coach,.feed {background:var(--panel);border:1px solid var(--line);border-radius:18px}
 #actions {display:flex;align-items:center;justify-content:center;gap:clamp(18px,3vw,46px);padding:18px 22px;background:linear-gradient(115deg,#1c1c2b,#1b1929)}
 .raise-tools {width:37%;display:grid;gap:11px}
@@ -247,7 +260,7 @@ h2 {font-size:19px}h3 {font-size:16px;margin:22px 0 9px}
   main {padding-block:15px 20px}
   #table {grid-template-rows:34px minmax(0,1fr) auto}
   #actions {min-height:90px}
-  .hero {--y:89%}
+  .hero {--y:87%}
   #center {gap:10px}
   .row {min-height:37px}
   #coach {padding:16px 19px}
@@ -257,9 +270,8 @@ h2 {font-size:19px}h3 {font-size:16px;margin:22px 0 9px}
 }
 @media (min-width:961px) and (max-width:1130px) {
   main {grid-template-columns:minmax(0,1fr) 258px;padding-inline:18px;gap:16px}
-  .plate {padding-right:10px;min-width:112px;gap:6px}
+  .plate {padding-right:10px;min-width:112px}
   .seat:not(.hero) .identity strong span {max-width:3em}
-  .seat:not(.hero) .bet-group {gap:4px}
   .board .playing {font-size:6.8cqw}
   #actions {gap:16px;padding:15px}
   .moves {gap:8px}
@@ -282,7 +294,7 @@ h2 {font-size:19px}h3 {font-size:16px;margin:22px 0 9px}
   nav button {font-size:14px;gap:6px}
   .utility {gap:10px}
   #actions {gap:18px;padding:14px}
-  .plate {min-width:114px;gap:7px;padding-right:10px}
+  .plate {min-width:114px;padding-right:10px}
   .seat:not(.hero) .identity strong span {max-width:3em}
 }
 @media (max-width:740px) {
@@ -294,7 +306,7 @@ h2 {font-size:19px}h3 {font-size:16px;margin:22px 0 9px}
   #aiButton {font-size:12px;height:32px;padding:0 10px}
   .utility {justify-self:end}
   main {padding:7px 12px 20px}
-  #table {height:auto;min-height:clamp(548px,calc(100svh - var(--header) - 26px),730px);grid-template-rows:36px minmax(360px,1fr) auto;gap:6px}
+  #table {height:auto;min-height:clamp(548px,calc(100svh - var(--header) - 26px),730px);grid-template-rows:36px minmax(408px,1fr) auto;gap:6px}
   #actions {min-height:126px}
   .bar {padding:0 4px;gap:10px;position:relative;font-size:12px}
   .bar-item {padding-left:10px;gap:4px}
@@ -307,14 +319,13 @@ h2 {font-size:19px}h3 {font-size:16px;margin:22px 0 9px}
   .felt {inset:12px}
   .felt>div:after,.felt>div:before {display:none}
   .rail:after {inset:4px}
-  .seat {--height:clamp(38px,8.8cqw,44px)}
-  .plate,.hero .plate {min-width:0;gap:5px;padding:3px 9px 3px 3px;border-radius:30px 11px 11px 30px}
-  .identity {gap:2px}
+  .seat {--height:50px;--portrait:30px;--inset:39px}
+  .plate,.hero .plate {min-width:0;gap:5px;padding:3px 7px 3px 3px;border-radius:30px 11px 11px 30px}
+  .identity {gap:1px;padding-bottom:15px}
   .identity strong {font-size:11px;gap:3px}
   .identity em,.team {font-size:8px;padding:0 2px}
   .stack {font-size:10px;gap:3px}
-  .stack i,.bet-chip i,.row-amount i {width:9px;height:9px}
-  .portrait {width:calc(var(--height) - 7px);height:calc(var(--height) - 7px)}
+  .stack i,.row-amount i {width:9px;height:9px}
   .pocket .playing {font-size:clamp(17px,min(5cqw,4.2cqh),23px)}
   .dealer {width:17px;height:17px;right:-6px;font-size:10px}
   #center {gap:clamp(8px,2.5cqh,15px);top:52%}
@@ -324,23 +335,21 @@ h2 {font-size:19px}h3 {font-size:16px;margin:22px 0 9px}
   .board .playing {font-size:min(13.4cqw,10.5cqh)}
   .board {gap:1.5cqw}
   .street {font-size:11px;gap:7px}
-  .hero {--y:90%;--height:42px}
-  .hero .plate {padding-right:18px;gap:7px}
+  .hero {--y:90%;--height:56px;--portrait:34px;--inset:43px}
   .hero .identity strong {font-size:13px}
   .hero .stack {font-size:12px}
   .hero .pocket .playing {font-size:min(14cqw,11.6cqh)}
-  .bet-group {gap:3px;white-space:nowrap}
+  .bet-group {left:calc(100% + 4px)}
   .size2 .pos1,.size3 .pos1,.size3 .pos2,.size4 .pos2,.size5 .pos2,.size5 .pos3,.size6 .pos3 {--y:10%}
-  .size3 .pos1,.size5 .pos2 {--x:31%}
-  .size3 .pos2,.size5 .pos3 {--x:69%}
-  :is(.size4,.size5,.size6) .pos1,.size4 .pos3,.size5 .pos4,.size6 .pos5,.size6 .pos2,.size6 .pos4 {--x:14%;--y:30%}
-  .size4 .pos3,.size5 .pos4,.size6 .pos5,.size6 .pos4 {--x:86%}
-  .size6 .pos1,.size6 .pos5 {--y:72%}
-  .size6 .pos2,.size6 .pos4 {--y:25%}
-  .seat:not(.hero) .bet-group {top:4px;left:101%;right:auto}
-  .size3 .pos2 .bet-group,.size5 .pos3 .bet-group,.size4 .pos3 .bet-group,.size5 .pos4 .bet-group,.size6 :is(.pos4,.pos5) .bet-group {left:auto;right:101%;top:4px}
-  .size5 :is(.pos2,.pos3) .bet-group,.size3 .seat:not(.hero) .bet-group {top:calc(85% + 5cqh);left:auto;right:auto}
-  .size6 .pos1 .bet-group,.size6 .pos5 .bet-group {top:37%}
+  .size3 .pos1,.size5 .pos2 {--x:27%}
+  .size3 .pos2,.size5 .pos3 {--x:73%}
+  .size5 :is(.pos1,.pos4),.size6 :is(.pos1,.pos5) {--y:72%}
+  .size4 :is(.pos1,.pos3),.size6 :is(.pos2,.pos4) {--y:26%}
+  :is(.size4,.size5,.size6) .pos1,.size6 .pos2 {left:max(0px,14cqw - 48px);transform:translateY(-50%)}
+  .size4 .pos3,.size5 .pos4,.size6 :is(.pos4,.pos5) {right:max(0px,14cqw - 48px);left:auto;transform:translateY(-50%)}
+  .size3 :is(.pos1,.pos2) .bet-group,.size5 :is(.pos2,.pos3) .bet-group {left:50%;right:auto;top:calc(100% + 29px);transform:translateX(-50%)}
+  :is(.size4,.size5,.size6) .pos1 .bet-group,.size6 .pos2 .bet-group {top:-9px;left:0;transform:translateY(-100%)}
+  .size4 .pos3 .bet-group,.size5 .pos4 .bet-group,.size6 :is(.pos4,.pos5) .bet-group {top:-9px;left:auto;right:0;transform:translateY(-100%)}
   #actions {flex-direction:column;padding:10px 12px;gap:13px;border-radius:15px}
   .raise-tools {display:flex;width:100%;gap:12px;align-items:center}
   .range-line {gap:7px;flex:1}
@@ -365,6 +374,8 @@ h2 {font-size:19px}h3 {font-size:16px;margin:22px 0 9px}
 }
 @media (max-width:380px) {
   .plate {padding-right:6px}
+  .seat:not(.hero) {--portrait:25px;--inset:34px}
+  .seat:not(.hero) .bet-chip {padding-inline:2px;gap:2px}
   .moves button {font-size:13px}
   .presets {width:55%}
   .seat:not(.hero) .identity strong span {max-width:2em}
@@ -376,15 +387,12 @@ h2 {font-size:19px}h3 {font-size:16px;margin:22px 0 9px}
 .shown {top:99%;z-index:1}
 .shown .playing {transform:rotate(-4deg);margin:0 .015em}
 .shown .playing+span {transform:rotate(4deg)}
-.seat:has(.shown) .bet-group {margin-top:5px}
 @media (min-width:741px) {
-  .size2 .pos1:has(.shown) .bet-group,.size4 .pos2:has(.shown) .bet-group,.size6 .pos3:has(.shown) .bet-group {top:10%;left:108%}
   #tabs {flex:none}
   .seat:not(.hero) .identity strong span {max-width:3em}
 }
 @media (max-width:740px) {
   :is(.size3,.size5) .seat:not(.hero):has(.shown) .pocket {top:95%}
-  .size5 :is(.pos2,.pos3):has(.shown) .bet-group,.size3 .seat:not(.hero):has(.shown) .bet-group {top:calc(100% + 6cqh);margin:0}
 }
 @media (max-height:810px) {
   .members .member {min-height:44px}
@@ -515,7 +523,7 @@ dialog:has(.walkthrough) {width:min(550px,96vw)}
 .role-bb {background:linear-gradient(135deg,#ff7b3b,#d94416);color:#fff7f0;border:1.5px solid #ffc099}
 
 /* Separated action status & bet amount */
-.action-tag,.bet-chip,.seat-delta {display:inline-flex;align-items:center;gap:5px;border-radius:999px;font-weight:650;line-height:1.2;box-shadow:0 3px 10px #09041880}
+.action-tag,.seat-delta {display:inline-flex;align-items:center;gap:5px;border-radius:999px;font-weight:650;line-height:1.2;box-shadow:0 3px 10px #09041880}
 .action-tag {font-size:12px;padding:4px 9px;background:#231b3dcc;color:#e7e1ff;border:1px solid #8e78cc48}
 .action-tag.act-raise {background:#482468e6;color:#ffd0f0;border-color:#d880ff75}
 .action-tag.act-allin {background:linear-gradient(135deg,#b52a4e,#7d1c3d);color:#ffeef2;border-color:#ff8ea890}
@@ -526,7 +534,30 @@ dialog:has(.walkthrough) {width:min(550px,96vw)}
 .action-tag.act-think {background:#3c256ee6;color:#e4d3ff;border-color:#b894ff85}
 .action-tag.act-win {background:linear-gradient(135deg,#664112,#472b0c);color:#ffe494;border-color:#ffd26a99}
 .action-tag.act-hand {background:#2c224de6;color:#e8dcff;border-color:#9e84e666}
-.bet-chip {font-size:13px;padding:4px 10px;background:linear-gradient(135deg,#2a1945,#170e2b);color:#ffe69e;border:1px solid #f7c35c66;font-weight:750}
+/* Keep the hand total attached to the player without dimming it on a fold. */
+.bet-total {grid-area:1/1;position:relative;align-self:end;justify-self:start;margin:0 12px 6px var(--inset);border-radius:5px;z-index:2}
+.bet-chip {display:flex;align-items:center;gap:5px;background:#f5b5381c;color:#ffda84;padding:0 6px;border-radius:5px;font:bold 13px/18px Arial,sans-serif;white-space:nowrap}
+.bet-chip:before {content:"已投";font-size:11px;font-weight:500}
+.bet-chip.unbet {background:#ffffff0c;color:#b9b1cc}
+.bet-detail {display:none}
+@media (min-width:741px) and (hover:hover) and (pointer:fine) {
+  .bet-total {cursor:help}
+  .seat:has(.bet-total:is(:hover,:focus-visible)) {z-index:6}
+  .bet-total:is(:hover,:focus-visible) .bet-chip {box-shadow:0 0 0 1px #ffd16b;background:#53402b;color:#ffe2a4}
+  .bet-total:is(:hover,:focus-visible) {z-index:5}
+  .bet-total:is(:hover,:focus-visible) .bet-detail {display:block}
+  .bet-detail {position:absolute;top:100%;left:50%;transform:translateX(-50%);width:210px;max-height:min(36cqh,260px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;background:#1b192b;border:1px solid #63557c;border-radius:12px;box-shadow:0 10px 30px #09061999;font-size:12px;cursor:default}
+  .hero .bet-detail,.size6 :is(.pos1,.pos5) .bet-detail {top:auto;bottom:100%}
+  :is(.size4,.size5,.size6) .pos1 .bet-detail,.size6 .pos2 .bet-detail {left:0;transform:none}
+  .size4 .pos3 .bet-detail,.size5 .pos4 .bet-detail,.size6 :is(.pos4,.pos5) .bet-detail {left:auto;right:0;transform:none}
+  .bet-heading,.bet-line {display:flex;align-items:center;gap:8px;padding:7px 12px}
+  .bet-heading {position:sticky;top:0;background:#2c2641;color:#d6cde6;line-height:20px}
+  .bet-heading strong {flex:1;overflow:hidden;text-overflow:ellipsis;color:#fff}
+  .bet-heading b,.bet-line b {margin-left:auto;color:#ffda84;font-size:13px}
+  .bet-line span {width:4em;color:#b1a7cc}
+  .bet-line+.bet-line {border-top:1px solid var(--line)}
+  .bet-empty {color:#b1a7cc;padding:10px 12px}
+}
 
 /* Seat post-hand PnL badge (red = gain, green = loss) */
 .seat-delta {padding:4px 10px;font-weight:800;letter-spacing:.02em;animation:pnl-pop .32s ease-out}
@@ -654,7 +685,11 @@ dialog:has(.walkthrough) {width:min(550px,96vw)}
 @media (max-width:740px) {
   .role-badges {right:-4px;top:-9px;gap:2px}
   .role-badge {height:16px;padding:0 5px;font-size:9px}
-  .action-tag,.bet-chip {font-size:10px;padding:2px 6px;gap:3px}
+  .action-tag {font-size:10px;padding:2px 6px;gap:3px}
+  .bet-total {margin:0 6px 4px var(--inset)}
+  .bet-chip {gap:3px;padding:0 3px;font-size:10px;line-height:13px}
+  .bet-chip:before {font-size:9px}
+  .hero .bet-chip {font-size:11px;line-height:15px}
   .seat-delta.tier-sm {font-size:11px;padding:2px 6px}
   .seat-delta.tier-md {font-size:12px;padding:3px 7px}
   .seat-delta.tier-lg {font-size:14px;padding:3px 8px}
@@ -744,9 +779,6 @@ dialog:has(.walkthrough) {width:min(550px,96vw)}
   #center {top:48%}
   .hero .pocket .playing {font-size:min(12.5cqw,10.5cqh)}
   .hero .identity strong span {max-width:4.5em}
-  .hero .bet-group {left:calc(100% + 5px);top:50%;transform:translateY(-50%);z-index:4}
-  .seat:not(.hero) .bet-group {z-index:4}
-  .size5 :is(.pos2,.pos3):has(.shown) .bet-group,.size3 .seat:not(.hero):has(.shown) .bet-group {top:calc(100% + 36px);margin:0}
   #actions {position:relative;z-index:5;min-height:0;height:auto}
   .end {display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px 10px;padding:6px 8px;text-align:left}
   .result-pnl {min-width:118px;padding:6px 10px;gap:2px 6px}
