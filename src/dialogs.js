@@ -1,6 +1,7 @@
 import { icon, card } from './art.js'
 import { pixelAvatar, FEATURED_AVATARS } from './pixel.js'
 import { escape, signed, team, scores, num, who, meTag, deltaTone, stackTone, deltaScale, breakerSummary, bestCardsHtml, settlementNotice } from './table.js'
+import { teamTotals } from './room.js'
 import { official, defaultModel, styles } from './ai.js'
 import { bestFive, handName, pot, roundChips, toCents, startingStacks } from './poker.js'
 import { TEMPLATE_OPTIONS } from './names.js'
@@ -524,6 +525,95 @@ export function titleBannerHtml(verdict) {
   </div>`
 }
 
+export function formatBreakerBill(g, room = null, seatIdx = 0) {
+  if (!g?.result) return ''
+  const ps = g.players
+  const triggers = g.result.triggers || []
+  const trigBySeat = new Map()
+  for (const t of triggers) {
+    const arr = trigBySeat.get(t.seat) || []
+    arr.push(t.type === 'loss' ? '止损熔断' : '止盈熔断')
+    trigBySeat.set(t.seat, arr)
+  }
+  const modeTitle = room?.code ? `好友房间 ${room.code}` : g.players.some((p) => p.kind === 'remote') ? 'DeepSeek 对战' : 'AI 练习桌'
+  const lines = [
+    '【河牌社 · 德州扑克 熔断账单】',
+    `${modeTitle}｜第 ${g.number} 手｜盲注 ${num(roundChips(g.bb / 2))} / ${num(g.bb)}`,
+  ]
+  if (triggers.length) {
+    const reasons = triggers.map(({ seat, type, limit }) => {
+      const p = ps[seat]
+      return `${p.name} 累计净${type === 'loss' ? '亏' : '赢'} ${num(Math.abs(p.net))}（${type === 'loss' ? '止损' : '止盈'}线 ${num(limit)}）`
+    })
+    lines.push(`熔断原因：${reasons.join('；')}`)
+  }
+  lines.push('------------------------------')
+  ps.forEach((p, i) => {
+    const show = i === seatIdx || (g.result.showdown && !p.folded)
+    const payout = g.result.payouts[i] || 0
+    const delta = roundChips(payout - p.paid)
+    const hand = p.folded
+      ? '弃牌'
+      : show && p.hole?.length === 2
+      ? handName([...p.hole, ...g.board])
+      : '未亮牌'
+    const teamPart = g.teams ? `[${p.team ? '蓝队' : '红队'}]` : ''
+    const trigPart = trigBySeat.has(i) ? ` [${trigBySeat.get(i).join('/')}]` : ''
+    lines.push(
+      `${i + 1}. ${p.name}${teamPart}：当前 ${num(p.stack)}｜开局 ${num(p.initialStack)}｜累计 ${signed(p.net)}｜本手 ${signed(delta)}（${hand}）${trigPart}`
+    )
+  })
+  if (g.teams) {
+    const [red, blue] = teamTotals(ps)
+    lines.push('------------------------------')
+    lines.push(`分队累计净胜：红队 ${signed(red)}｜蓝队 ${signed(blue)}`)
+  }
+  return lines.join('\n')
+}
+
+export function breakerLedgerHtml(g, seatIdx = 0) {
+  const triggers = g?.result?.triggers || []
+  if (!triggers.length) return ''
+  const trigBySeat = new Map()
+  for (const t of triggers) {
+    const arr = trigBySeat.get(t.seat) || []
+    arr.push(t.type)
+    trigBySeat.set(t.seat, arr)
+  }
+  const rows = g.players
+    .map((p, i) => {
+      const sTone = stackTone(p)
+      const nTone = deltaTone(p.net)
+      const tags = (trigBySeat.get(i) || [])
+        .map((type) => `<em class="ledger-trig ${type}">${type === 'loss' ? '止损' : '止盈'}</em>`)
+        .join('')
+      return `<div class="ledger-row${trigBySeat.has(i) ? ' is-triggered' : ''}">
+        <div class="ledger-player">
+          ${pixelAvatar(p.name, '', p.avatarKey)}
+          <span class="member-name">${escape(p.name)}${meTag(i === seatIdx)}</span>
+          ${g.teams ? team(p) : ''}
+          ${tags}
+        </div>
+        <div class="ledger-nums">
+          <span class="ledger-cell"><small>开局</small><em>${num(p.initialStack)}</em></span>
+          <span class="ledger-cell"><small>当前筹码</small><b class="pnl-text ${sTone}">${num(p.stack)}</b></span>
+          <span class="ledger-cell"><small>累计盈亏</small><b class="pnl-text ${nTone}">${signed(p.net)}</b></span>
+        </div>
+      </div>`
+    })
+    .join('')
+  return `<section class="breaker-ledger" aria-label="全员筹码账单">
+    <div class="ledger-head">
+      <div>
+        <strong>全员筹码账单</strong>
+        <small>第 ${g.number} 手熔断时刻</small>
+      </div>
+      <button type="button" class="secondary ledger-copy-btn" data-do="copyBill">${icon('copy', 15)}复制全员信息</button>
+    </div>
+    <div class="ledger-list">${rows}</div>
+  </section>`
+}
+
 export function summary(g, me, room = null) {
   const ps = g.players
   const meIdx = ps.indexOf(me)
@@ -553,6 +643,7 @@ export function summary(g, me, room = null) {
     ${titleBannerHtml(verdict)}
     ${pnlHero(myDelta, me.paid, myPayout, totalPot)}
     ${g.teams ? '<div class="scores">' + scores(g) + '</div>' : ''}
+    ${breakerLedgerHtml(g, meIdx)}
     <div class="members">${rows.map((r) => playerResultRow(r, maxDelta, g.teams)).join('')}</div>
     ${g.result.pots
       .map((entry, i) =>
@@ -639,6 +730,7 @@ export function settlementOverlayHtml(g, seatIdx, room, verdict, { demo = false 
         ${pnlHero(myDelta, me.paid, myPayout, totalPot)}
       </div>
       <div class="settle-stage st-3">
+        ${demo ? '' : breakerLedgerHtml(g, seatIdx)}
         <div class="settle-section-title">全员牌型与盈亏详情</div>
         <div class="members">${rows.map((r) => playerResultRow(r, maxDelta, g.teams)).join('')}</div>
       </div>
@@ -656,7 +748,7 @@ export function settlementOverlayHtml(g, seatIdx, room, verdict, { demo = false 
                guest
                  ? '<button type="button" class="primary" data-do="openResultFromOverlay">完整详情</button>'
                  : triggered
-                 ? '<button type="button" class="primary" data-do="nextResetFromOverlay">重置并继续</button>'
+                 ? '<button type="button" class="primary" data-do="nextContinueFromOverlay">继续玩</button>'
                  : '<button type="button" class="primary" data-do="nextFromOverlay">下一手 ' + icon('right', 16) + '</button>'
              }`
       }

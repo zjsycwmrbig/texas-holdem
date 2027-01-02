@@ -299,7 +299,7 @@ function startHand(
   return g
 }
 
-export function nextHand(g, { resetTriggered = false } = {}) {
+export function nextHand(g, { resetTriggered = false, continueUnlimited = false } = {}) {
   if (!g.result) throw Error('牌局尚未结束')
   const triggeredSeats = new Set((g.result.triggers || []).map((t) => t.seat))
   const nextPlayers = g.players.map((p, i) => {
@@ -308,9 +308,10 @@ export function nextHand(g, { resetTriggered = false } = {}) {
     }
     return p
   })
+  const breaker = continueUnlimited ? { mode: 'unlimited', maxLoss: 0, maxWin: 0 } : g.breaker
   return startHand(
     nextPlayers,
-    { ...g, number: g.number + 1, dealer: (g.dealer + 1) % g.players.length, lesson: false },
+    { ...g, breaker, number: g.number + 1, dealer: (g.dealer + 1) % g.players.length, lesson: false },
     g
   )
 }

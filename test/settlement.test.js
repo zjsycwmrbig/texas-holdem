@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { act, bestFive, deal, legal } from '../src/poker.js'
+import { act, bestFive, deal, legal, nextHand } from '../src/poker.js'
 import { bestCardsHtml, settlementNotice } from '../src/table.js'
-import { historyDetail, settlementOverlayHtml, summary } from '../src/dialogs.js'
+import { formatBreakerBill, historyDetail, settlementOverlayHtml, summary } from '../src/dialogs.js'
 import { buildRecord } from '../src/history.js'
 import { evaluateTitle } from '../src/titles.js'
 
@@ -39,7 +39,7 @@ function headsUp() {
   return g
 }
 
-test('stop loss and win cap appear before awards, with guest-specific next steps', () => {
+test('stop loss and win cap show full chip ledger, copyable bill, and continue-unlimited button', () => {
   const g = headsUp()
   g.breaker = { mode: 'custom', maxWin: 10, maxLoss: 10 }
   act(g, 0, { type: 'fold' })
@@ -51,12 +51,28 @@ test('stop loss and win cap appear before awards, with guest-specific next steps
     assert.match(html, /触发熔断 · 牌局暂停/)
     assert.match(html, /甲<\/b> 累计净亏 10 · 止损线 10/)
     assert.match(html, /乙（你）<\/b> 累计净赢 10 · 止盈线 10/)
+    assert.match(html, /全员筹码账单/)
+    assert.match(html, /data-do="copyBill"/)
+    assert.match(html, /1,990/)
+    assert.match(html, /2,010/)
     assert.ok(html.indexOf('等待房主操作') < html.indexOf('title-banner'))
     assert.doesNotMatch(html, /data-do="next/)
   }
   const host = settlementOverlayHtml(g, 0, { host: true }, evaluateTitle(g, 0))
-  assert.match(host, /重置并继续/)
-  assert.doesNotMatch(host, /等待房主|data-do="nextFromOverlay"/)
+  assert.match(host, /data-do="nextContinueFromOverlay">继续玩<\/button>/)
+  assert.doesNotMatch(host, /重置并继续|等待房主|data-do="nextFromOverlay"/)
+
+  // Copyable bill contains full table balances and respects hidden cards when folded before showdown.
+  const bill = formatBreakerBill(g, { code: '1549' }, 0)
+  assert.match(bill, /好友房间 1549/)
+  assert.match(bill, /甲：当前 1,990｜开局 2,000｜累计 -10｜本手 -10（弃牌） \[止损熔断\]/)
+  assert.match(bill, /乙：当前 2,010｜开局 2,000｜累计 \+10｜本手 \+10（未亮牌） \[止盈熔断\]/)
+
+  // Continuing after breaker preserves all stacks/net and switches automatically to unlimited mode.
+  const cont = nextHand(g, { continueUnlimited: true })
+  assert.deepEqual(cont.breaker, { mode: 'unlimited', maxLoss: 0, maxWin: 0 })
+  assert.deepEqual(cont.players.map((p) => p.net), [-10, 10])
+  assert.deepEqual(cont.players.map((p) => p.stack + p.paid), [1990, 2010])
 })
 
 test('automatic chip refill and ordinary hand endings never announce a stopped game', () => {

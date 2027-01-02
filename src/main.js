@@ -21,6 +21,7 @@ import {
   settlementOverlayHtml,
   cardRules,
   titleGalleryPage,
+  formatBreakerBill,
 } from './dialogs.js'
 import { lessons, lessonPage, rankPage } from './learn.js'
 import { guidePage, pickCard } from './guide.js'
@@ -472,8 +473,8 @@ async function runAI() {
 
 function play(type) {
   if (currentDeal || seat !== game.actor || pending) return
-  const move = type === 'maximum' ? { type: 'raise', to: legal(game).max }
-    : type === 'raise' ? { type, to: $('raiseTotal').valueAsNumber } : { type }
+  const input = $('raiseTotal')
+  const move = type === 'raise' ? { type, to: input ? input.valueAsNumber : legal(game).max } : { type }
   if (!room || room.host) {
     act(game, seat, move)
     updated()
@@ -962,9 +963,31 @@ const commands = {
     closeSettleOverlay()
     commands.next()
   },
-  nextResetFromOverlay: () => {
+  nextContinueFromOverlay: () => {
     closeSettleOverlay()
-    commands.nextReset()
+    commands.nextContinue()
+  },
+  copyBill: async (_, button) => {
+    if (!game?.result) return
+    const text = formatBreakerBill(game, room?.game ? room : null, seat)
+    if (!text) return
+    try {
+      await navigator.clipboard.writeText(text)
+      toast('全员筹码账单已复制')
+    } catch {
+      const container = button?.closest('.breaker-ledger') || dialog
+      let box = container.querySelector('.bill-copy-box')
+      if (!box) {
+        box = document.createElement('textarea')
+        box.className = 'bill-copy-box'
+        box.readOnly = true
+        box.rows = Math.min(10, text.split('\n').length)
+        container.append(box)
+      }
+      box.value = text
+      box.select()
+      toast('请复制已选中的全员账单')
+    }
   },
   playerInfo: (i) => {
     const p = game?.players?.[i]
@@ -1041,13 +1064,13 @@ const commands = {
     game = nextHand(game)
     updated()
   },
-  nextReset: () => {
+  nextContinue: () => {
     if (!game.result || (room && !room.host)) return
     profile.visited = true
     save()
-    game = nextHand(game, { resetTriggered: true })
+    game = nextHand(game, { continueUnlimited: true })
     updated()
-    toast('已重置触线玩家净胜与筹码，继续下一手')
+    toast('已自动切换为无限制模式，保留全员筹码继续下一手')
   },
   fillPct: (_, button) => {
     const target = button.dataset.target
@@ -1225,7 +1248,7 @@ document.addEventListener('click', async (e) => {
   const action = target.dataset.do
   if (!action) return
   try {
-    if (['fold', 'call', 'check', 'raise', 'maximum'].includes(action)) return play(action)
+    if (['fold', 'call', 'check', 'raise'].includes(action)) return play(action)
     if (commands[action]) await commands[action](Number(target.dataset.index), target)
   } catch (error) {
     toast(error.message)

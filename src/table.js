@@ -296,7 +296,7 @@ export function settlementNotice(g, seat, guest = false, compact = false) {
       })
     : rebuy.map((p) => `<span><b>${name(p)}</b> 下手自动补至 ${num(p.initialStack)}</span>`)
   const note = stopped
-    ? `${guest ? '等待房主操作。' : ''}继续时仅恢复触线玩家的开局筹码，并将其累计盈亏清零。`
+    ? `${guest ? '等待房主操作。' : ''}点「继续玩」将保留全员当前筹码与盈亏，并自动切换为无限制模式。`
     : '累计盈亏保留，可继续下一手。'
   return `<section class="hand-notice ${stopped ? 'stopped' : 'rebuy'}" role="${stopped ? 'alert' : 'status'}">
     <strong>${icon(stopped ? 'info' : 'reload', 22)}${heading}</strong>
@@ -371,7 +371,7 @@ function controls(g, seat, room, isNewResult = false, anim = true) {
         guest
           ? '<span>等待房主操作</span>'
           : triggered
-          ? `<button class="secondary" data-do="${room ? 'leave' : 'setup'}">${room ? '解散房间' : '重新开局'}</button><button class="primary" data-do="nextReset">重置并继续</button>`
+          ? `<button class="secondary" data-do="${room ? 'leave' : 'setup'}">${room ? '解散房间' : '重新开局'}</button><button class="primary" data-do="nextContinue">继续玩</button>`
           : '<button class="primary" data-do="next">下一手 ' + icon('right', 16) + '</button>'
       }
     </div></div>`
@@ -386,8 +386,16 @@ function controls(g, seat, room, isNewResult = false, anim = true) {
   return betControls(g)
 }
 
+export function raiseLabel(g, total, l = legal(g)) {
+  if (!l) return g.target ? '加注' : '下注'
+  if (toCents(total) >= toCents(l.max)) return l.unlimited ? '本轮最大' : '梭哈'
+  return toCents(g.target) > 0 ? '加注' : '下注'
+}
+
 export function betControls(g) {
-  const { call, min, max, canRaise, unlimited, available } = legal(g)
+  const l = legal(g)
+  const { call, min, max, canRaise, unlimited, available } = l
+  const me = g.players[g.actor]
   const callAllIn = !unlimited && toCents(call) >= toCents(available)
   const adjustable = canRaise && toCents(min) < toCents(max)
   const totalLabel = g.target ? '加注至' : '下注至'
@@ -398,12 +406,15 @@ export function betControls(g) {
       <input id="range" type="range" aria-label="本轮下注总额" ${bounds}>
       <span>${num(min)} 至 ${num(max)}</span>
     </div>` : `<div class="raise-note">${reason}</div>`
+  const initTotal = adjustable ? min : max
+  const initVerb = raiseLabel(g, initTotal, l)
+  const initMax = toCents(initTotal) >= toCents(max)
+  const foldSub = toCents(me.paid) > 0 ? '损失 ' + num(me.paid) : '无损失'
   return `${editor}
     <div class="moves">
-      <button class="fold" data-do="fold">弃牌</button>
+      <button class="fold" data-do="fold">弃牌<small>${foldSub}</small></button>
       <button class="call" data-do="${call ? 'call' : 'check'}">${call ? (callAllIn ? '梭哈跟注' : '跟注') : '过牌'}<small>${call ? '投入 ' + num(call) : '无需投入'}</small></button>
-      ${adjustable ? `<button class="raise" data-do="raise">自定义<small id="amount">投入 ${num(min - g.players[g.actor].bet)}</small></button>` : ''}
-      ${canRaise ? `<button class="shove" data-do="maximum">${unlimited ? '本轮最大' : '梭哈'}<small>投入 ${num(max - g.players[g.actor].bet)}</small></button>` : ''}
+      ${canRaise ? `<button class="raise${initMax ? ' shove' : ''}" data-do="raise"><span id="raiseVerb">${initVerb}</span><small id="amount">投入 ${num(roundChips(initTotal - me.bet))}</small></button>` : ''}
     </div>`
 }
 
@@ -411,17 +422,25 @@ export function setAmount(g, input) {
   const range = $('range')
   const total = $('raiseTotal')
   const submit = $('actions').querySelector('[data-do="raise"]')
+  if (!range || !total || !submit) return
   if (input === range) total.value = range.value
   const valid = total.validity.valid && Number.isFinite(total.valueAsNumber)
+  const verbEl = $('raiseVerb')
   submit.disabled = !valid
   if (!valid) {
+    submit.classList.remove('shove')
+    if (verbEl) verbEl.textContent = toCents(g.target) > 0 ? '加注' : '下注'
     $('amount').textContent = '金额无效'
     return
   }
+  const l = legal(g)
   range.value = total.value
-  const progress = (total.valueAsNumber - Number(range.min)) / (range.max - range.min)
+  const progress = (total.valueAsNumber - Number(range.min)) / (range.max - range.min || 1)
   range.style.setProperty('--progress', 100 * progress + '%')
-  $('amount').textContent = '投入 ' + num(total.valueAsNumber - g.players[g.actor].bet)
+  const isMax = l && toCents(total.valueAsNumber) >= toCents(l.max)
+  submit.classList.toggle('shove', !!isMax)
+  if (verbEl) verbEl.textContent = raiseLabel(g, total.valueAsNumber, l)
+  $('amount').textContent = '投入 ' + num(roundChips(total.valueAsNumber - g.players[g.actor].bet))
 }
 
 export function coach(g, me, enabled) {

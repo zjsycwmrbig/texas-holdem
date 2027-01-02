@@ -1,31 +1,42 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { act, deal, nextHand, pot, toCents, view } from '../src/poker.js'
-import { betBadge, betControls, betHistory } from '../src/table.js'
+import { betBadge, betControls, betHistory, raiseLabel } from '../src/table.js'
 
 const players = ['甲', '乙', '丙'].map((name, id) => ({ id, name, kind: 'human' }))
 
-test('negative stacks: custom bets span fractional caps and buttons show new contributions', () => {
+test('negative stacks: fold shows loss, single raise button adapts to all-in and no separate shove button exists', () => {
   const g = deal(players.slice(0, 2), { buyIn: -150, bb: 20, breaker: { mode: 'custom', maxLoss: 40.2 } })
   const html = betControls(view(g, 0))
   assert.match(html, /id="range".*min="40" max="40.2" step="0.01"/)
-  assert.match(html, /跟注<small>投入 10</)
-  assert.match(html, /自定义<small id="amount">投入 30</)
-  assert.match(html, /梭哈<small>投入 30.2</)
+  assert.match(html, /弃牌<small>损失 10<\/small>/)
+  assert.match(html, /跟注<small>投入 10<\/small>/)
+  assert.match(html, /<span id="raiseVerb">加注<\/span><small id="amount">投入 30<\/small>/)
+  assert.doesNotMatch(html, /data-do="maximum"/)
+  assert.equal(raiseLabel(g, 40), '加注')
+  assert.equal(raiseLabel(g, 40.2), '梭哈')
   act(g, 0, { type: 'raise', to: 40.15 })
   assert.equal(g.players[0].paid, 40.15)
-  assert.doesNotMatch(betControls(g), /id="range"/)
-  assert.match(betControls(g), /仅可梭哈加注/)
+  const onlyAllInHtml = betControls(g)
+  assert.doesNotMatch(onlyAllInHtml, /id="range"/)
+  assert.match(onlyAllInHtml, /仅可梭哈加注/)
+  assert.match(onlyAllInHtml, /弃牌<small>损失 20<\/small>/)
+  assert.match(onlyAllInHtml, /<span id="raiseVerb">梭哈<\/span><small id="amount">投入 20.2<\/small>/)
+  assert.doesNotMatch(onlyAllInHtml, /data-do="maximum"/)
   act(g, 1, { type: 'raise', to: 40.2 })
-  assert.match(betControls(g), /梭哈跟注<small>投入 0.05</)
-  assert.doesNotMatch(betControls(g), /data-do="maximum"/)
+  assert.match(betControls(g), /梭哈跟注<small>投入 0.05<\/small>/)
+  assert.match(betControls(g), /弃牌<small>损失 40.15<\/small>/)
+  assert.doesNotMatch(betControls(g), /data-do="raise"/)
 })
 
-test('uncapped losses offer a per-turn maximum instead of an all-in', () => {
+test('fold shows zero loss before posting chips and uncapped losses use 本轮最大 at slider max', () => {
   for (const breaker of [{ mode: 'unlimited' }, { mode: 'custom', maxWin: 10 }]) {
     const g = deal(players, { buyIn: -300, breaker })
-    assert.match(betControls(g), /本轮最大/)
-    assert.doesNotMatch(betControls(g), /梭哈|全下|满池/)
+    const html = betControls(g)
+    assert.match(html, /弃牌<small>无损失<\/small>/)
+    assert.doesNotMatch(html, /data-do="maximum"|梭哈|全下|满池/)
+    assert.equal(raiseLabel(g, 40), '加注')
+    assert.equal(raiseLabel(g, 999999), '本轮最大')
   }
 })
 
